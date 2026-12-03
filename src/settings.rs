@@ -404,6 +404,13 @@ pub struct Person {
     pub pane_scrollbars: bool,
     #[serde(skip_serializing_if = "is_true")]
     pub terminal_context_menu: bool,
+    /// A program that opens file links instead of the system: it gets the path,
+    /// then the line when the link names one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_link_command: Option<Vec<String>>,
+    /// A plain click on a program's file hyperlink (OSC 8) opens it with `file_link_command`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub file_link_plain_click: bool,
     /// Minimum terminal text contrast ratio; 1 leaves program colors unchanged.
     pub minimum_contrast: f32,
     /// macOS Option sends Alt shortcuts, or follows the keyboard layout.
@@ -472,6 +479,8 @@ impl Default for Person {
             clipboard_write: true,
             pane_scrollbars: true,
             terminal_context_menu: true,
+            file_link_command: None,
+            file_link_plain_click: false,
             minimum_contrast: 1.0,
             option_as_alt: OptionAsAlt::Auto,
             appearance: Appearance::System,
@@ -506,6 +515,8 @@ pub struct Settings {
     /// A draggable scroll position thumb at a terminal pane's right edge.
     pub pane_scrollbars: bool,
     pub terminal_context_menu: bool,
+    pub file_link_command: Option<Vec<String>>,
+    pub file_link_plain_click: bool,
     /// Space between a terminal's edge and its text, in px: [x, y].
     pub terminal_padding: [f32; 2],
     /// 0..1: below 1, what's behind a terminal shows through.
@@ -554,6 +565,8 @@ impl Default for Settings {
             colors: BTreeMap::new(),
             pane_scrollbars: true,
             terminal_context_menu: true,
+            file_link_command: None,
+            file_link_plain_click: false,
             terminal_padding: [10.0, 6.0],
             terminal_opacity: 1.0,
             cell_opacity: BTreeMap::new(),
@@ -595,6 +608,8 @@ impl Settings {
             colors,
             pane_scrollbars: person.pane_scrollbars,
             terminal_context_menu: person.terminal_context_menu,
+            file_link_command: person.file_link_command.clone().filter(|argv| !argv.is_empty()),
+            file_link_plain_click: person.file_link_plain_click,
             terminal_padding: look.terminal_padding.unwrap_or(d.terminal_padding),
             terminal_opacity: look.terminal_opacity.unwrap_or(1.0).clamp(0.0, 1.0),
             cell_opacity: look

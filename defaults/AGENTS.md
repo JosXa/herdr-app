@@ -802,6 +802,16 @@ What's about the user, never a look:
   track the mouse, including Shift+right-click, in every pane (default `true`).
   Herdr's terminal menu stays closed even when the program does not track the
   mouse. This overrides `terminal.right_click` and preserves Shift+left selection.
+- `file_link_command`: an argv that opens file links (Cmd+click on macOS,
+  Ctrl+click elsewhere) instead of the system handler, such as
+  `["~/.local/bin/open-in-split"]`. Herdr appends the file's path, then its line
+  when the link names one (`src/main.rs:42`, `file:///x.md#L42`); `HERDR_PANE`
+  and `HERDR_TERMINAL` name the clicked pane. `file://` links of this machine
+  count as files. Folders and missing files still go to the system.
+- `file_link_plain_click`: `true` also opens a program's own file hyperlinks
+  (OSC 8, such as markdown links in agent TUIs) on a plain click with
+  `file_link_command` (default `false`). Dragging from the link still selects
+  or reaches the program.
 - `telemetry`: `false` stops anonymous usage data and deletes what wasn't
   sent (on when absent; Settings → Privacy shows each report word for
   word, and `telemetry()` in mods). Once a day the app sends counts:

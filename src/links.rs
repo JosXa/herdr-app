@@ -69,12 +69,20 @@ pub fn terminal_address<'a>(word: &str, source: &str, live: impl IntoIterator<It
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     Url(String),
-    File(PathBuf),
+    /// A file or folder, and the line a `:42` suffix or `#L42` fragment names.
+    File(PathBuf, Option<u32>),
 }
 
 /// What a link opens. File paths count only when they exist here; relative
-/// ones need the terminal's folder.
+/// ones need the terminal's folder. `file://` URLs of this machine are files.
 pub fn resolve(link: &str, cwd: Option<&Path>) -> Option<Target> {
+    if let Some((path, line)) = file_url(link) {
+        return match resolve(&path, None) {
+            Some(Target::File(path, None)) => Some(Target::File(path, line)),
+            Some(file) => Some(file),
+            None => Some(Target::Url(link.to_owned())),
+        };
+    }
     let scheme = link.split_once(':').is_some_and(|(s, _)| {
         s.len() > 1 && s.starts_with(|c: char| c.is_ascii_alphabetic()) && s.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
     });
@@ -98,26 +106,93 @@ pub fn resolve(link: &str, cwd: Option<&Path>) -> Option<Target> {
     let full = if expanded.is_absolute() { expanded } else { cwd?.join(expanded) };
     // Windows ignores a trailing period when checking whether a path exists.
     if !(cfg!(windows) && full.extension().is_some_and(|ext| ext.is_empty())) && full.exists() {
-        return Some(Target::File(full));
+        return Some(Target::File(full, None));
     }
     // The period ending a sentence, or `:42` / `:42:7` naming a place in the file.
     let mut bare = full.to_str()?.strip_suffix('.').unwrap_or(full.to_str()?);
+    let mut line = None;
     for _ in 0..2 {
         match bare.rsplit_once(':') {
-            Some((head, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => bare = head,
+            Some((head, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => {
+                bare = head;
+                line = n.parse().ok();
+            }
             _ => break,
         }
     }
-    Path::new(bare).exists().then(|| Target::File(PathBuf::from(bare)))
+    Path::new(bare).exists().then(|| Target::File(PathBuf::from(bare), line))
+}
+
+/// The path and `#L42` line of a `file:` URL on this machine.
+fn file_url(link: &str) -> Option<(String, Option<u32>)> {
+    let rest = link.get(..5).filter(|s| s.eq_ignore_ascii_case("file:")).map(|_| &link[5..])?;
+    let rest = match rest.strip_prefix("//") {
+        Some(authority) => {
+            let (host, path) = authority.split_at(authority.find('/')?);
+            if !(host.is_empty() || host.eq_ignore_ascii_case("localhost")) {
+                return None;
+            }
+            path
+        }
+        None => rest,
+    };
+    let (rest, fragment) = rest.split_once('#').unwrap_or((rest, ""));
+    let rest = rest.split_once('?').map_or(rest, |(path, _)| path);
+    let line = fragment.strip_prefix('L').and_then(|n| n.split('-').next()?.parse().ok());
+    let path = percent_decode(rest)?;
+    // `file:///C:/x` names `C:/x` on Windows.
+    let path = match path.strip_prefix('/') {
+        Some(drive) if cfg!(windows) && drive.as_bytes().get(1) == Some(&b':') => drive.to_owned(),
+        _ => path,
+    };
+    Some((path, line))
+}
+
+fn percent_decode(text: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&b, tail)) = rest.split_first() {
+        if b == b'%' && tail.len() >= 2 {
+            bytes.push(u8::from_str_radix(std::str::from_utf8(&tail[..2]).ok()?, 16).ok()?);
+            rest = &tail[2..];
+        } else {
+            bytes.push(b);
+            rest = tail;
+        }
+    }
+    String::from_utf8(bytes).ok()
 }
 
 /// Hands the target to the system's default handler.
 pub fn open(target: &Target) {
     let arg = match target {
         Target::Url(u) => std::ffi::OsStr::new(u),
-        Target::File(p) => p.as_os_str(),
+        Target::File(p, _) => p.as_os_str(),
     };
     open_system(arg);
+}
+
+/// Runs the `file_link_command` setting for a file: its argv, then the path
+/// and the line when the link names one. `~/` in the program means home.
+pub fn open_with(command: &[String], path: &Path, line: Option<u32>, env: &[(&str, &str)]) {
+    let Some((program, args)) = command.split_first() else { return };
+    let program = match (program.strip_prefix("~/"), std::env::home_dir()) {
+        (Some(rest), Some(home)) => home.join(rest),
+        _ => PathBuf::from(program),
+    };
+    let spawned = std::process::Command::new(&program)
+        .args(args)
+        .arg(path)
+        .args(line.map(|n| n.to_string()))
+        .envs(env.iter().copied())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match spawned {
+        Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
+        Err(e) => tracing::warn!("cannot run {}: {e}", program.display()),
+    }
 }
 
 #[cfg(windows)]
@@ -350,12 +425,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("herdr-links-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("src/main.rs"), "").unwrap();
-        let file = Target::File(dir.join("src/main.rs"));
+        let file = Target::File(dir.join("src/main.rs"), None);
         assert_eq!(resolve("src/main.rs", Some(&dir)), Some(file.clone()));
-        assert_eq!(resolve("src/main.rs:42:7", Some(&dir)), Some(file.clone()));
+        assert_eq!(resolve("src/main.rs:42:7", Some(&dir)), Some(Target::File(dir.join("src/main.rs"), Some(42))));
+        assert_eq!(resolve("src/main.rs:42", Some(&dir)), Some(Target::File(dir.join("src/main.rs"), Some(42))));
         assert_eq!(resolve("src/main.rs.", Some(&dir)), Some(file.clone()));
-        assert_eq!(resolve("src/.", Some(&dir)), Some(Target::File(dir.join("src/."))));
-        assert_eq!(resolve("src/..", Some(&dir)), Some(Target::File(dir.join("src/.."))));
+        assert_eq!(resolve("src/.", Some(&dir)), Some(Target::File(dir.join("src/."), None)));
+        assert_eq!(resolve("src/..", Some(&dir)), Some(Target::File(dir.join("src/.."), None)));
         assert_eq!(resolve("$PWD/src/main.rs", Some(&dir)), Some(file.clone()));
         assert_eq!(resolve(dir.join("src/main.rs").to_str().unwrap(), None), Some(file));
         assert_eq!(resolve("src/gone.rs", Some(&dir)), None);
@@ -365,8 +441,27 @@ mod tests {
         {
             let dotted = dir.join("src/main.rs.");
             std::fs::write(&dotted, "").unwrap();
-            assert_eq!(resolve("src/main.rs.", Some(&dir)), Some(Target::File(dotted)));
+            assert_eq!(resolve("src/main.rs.", Some(&dir)), Some(Target::File(dotted, None)));
         }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_urls_of_this_machine_are_files() {
+        let dir = std::env::temp_dir().join(format!("herdr-file-urls-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("ADR one.md");
+        std::fs::write(&file, "").unwrap();
+        let url = format!("file://{}", file.to_str().unwrap().replace(' ', "%20"));
+        assert_eq!(resolve(&url, None), Some(Target::File(file.clone(), None)));
+        assert_eq!(resolve(&format!("{url}#L12"), None), Some(Target::File(file.clone(), Some(12))));
+        assert_eq!(resolve(&format!("{url}#L12-L20"), None), Some(Target::File(file.clone(), Some(12))));
+        assert_eq!(resolve(&format!("FILE://localhost{}", file.to_str().unwrap().replace(' ', "%20")), None), Some(Target::File(file.clone(), None)));
+        assert_eq!(resolve(&format!("file:{}", file.to_str().unwrap()), Some(Path::new("/elsewhere"))), Some(Target::File(file, None)));
+        let gone = format!("file://{}/gone.md", dir.to_str().unwrap());
+        assert_eq!(resolve(&gone, None), Some(Target::Url(gone.clone())));
+        assert_eq!(resolve("file://server/share/x.md", None), Some(Target::Url("file://server/share/x.md".into())));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

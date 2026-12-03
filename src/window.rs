@@ -1464,6 +1464,11 @@ impl AppWindow {
             let (block, addr) = (id.clone(), address.clone());
             let sub = cx.subscribe_in(&view, window, move |this, _, ev: &TerminalEvent, window, cx| match ev {
                 TerminalEvent::Peek(address) => this.peek_terminal(address, window, cx),
+                TerminalEvent::OpenFile(path, line) => {
+                    if let Some(command) = crate::settings::get().file_link_command.clone() {
+                        crate::links::open_with(&command, path, *line, &[("HERDR_PANE", block.trim_end_matches(SWAP)), ("HERDR_TERMINAL", &addr)]);
+                    }
+                }
                 TerminalEvent::TitleChanged => this.publish(cx),
                 TerminalEvent::Ended => this.terminal_ended(&block, window, cx),
                 TerminalEvent::ContextMenu(at) => {
