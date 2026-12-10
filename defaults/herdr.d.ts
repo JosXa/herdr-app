@@ -50,7 +50,7 @@ export function playSound(sound: string): null;
  * A rename without a name is asked for;
  * "" gives the space or tab Herdr's automatic name again. The main ones:
  * Spaces: space.new {name?, folder?, tab?, argv?, task?, machine?}, space.close {id?}, space.rename {id?, name},
- *   space.move {id, index}, space.select {index | id}, space.next, space.prev.
+ *   space.move {id, index}, space.select {index | id}, space.next, space.prev, space.groups {groups: {spaceId: group}}.
  * Tabs: tab.new {name?, space?, folder?, argv?, task?} (argv: an agent, task: its first message)
  *   or {name?, space?, mod, props?} (a tab whose only pane is a mod),
  *   tab.close {id?}, tab.rename {id?, name}, tab.move {id, index?, space?}, tab.select {index | id},
@@ -84,7 +84,8 @@ export function run(name: string, args?: Record<string, unknown>): null;
 export function beginDrag(kind: "tab" | "pane", id: string, event: import("gpui-kit").MouseButtonEvent): null;
 /** Reports the drop target under a native drag. Vertical targets sit in a top-to-bottom list:
  * the hovered half picks the line above or below the row. A tab or pane dropped on a space lands first in it,
- * a pane dropped on a tab joins that tab, and a pane dropped on a pane lands before or after it.
+ * a pane dropped on a tab joins that tab, or near its top or bottom edge becomes a new tab above or below it,
+ * and a pane dropped on a pane lands before or after it.
  * A "mod" target moves nothing: the drop sends this mod's nextCommand() `drop {"target": id, "tab" | "pane": dragged}`,
  * on any machine, and the mod decides what happens. */
 export function dragTarget(kind: "space" | "tab" | "pane" | "mod", id: string, event: import("gpui-kit").MouseMoveEvent, options?: { orientation?: "horizontal" | "vertical" }): null;
@@ -211,6 +212,18 @@ export interface PaneInfo {
   zoomed: boolean;
   /** The app's top-center grip can rearrange this pane. False when zoomed or alone. */
   movable: boolean;
+  /** The pane's own sidebar (`pane.sidebar.open`), or null when it has none. */
+  sidebar: PaneSidebar | null;
+}
+
+export interface PaneSidebar {
+  /** False while hidden; its tabs stay. */
+  open: boolean;
+  side: "left" | "right";
+  px: number;
+  /** The shown tab's id. */
+  active: string | null;
+  tabs: { id: string; mod: string; title: string }[];
 }
 
 /** Every pane in every tab. A pane header mod finds its own with

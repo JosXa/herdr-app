@@ -49,6 +49,8 @@ enum LinkTarget {
 
 pub enum TerminalEvent {
     Peek(String),
+    /// A file link to open with the `file_link_command` setting.
+    OpenFile(PathBuf, Option<u32>),
     TitleChanged,
     /// The program ended.
     Ended,
@@ -112,6 +114,9 @@ pub struct TerminalView {
     pub cwd: Option<PathBuf>,
     /// The link under the pointer while the link modifier is held.
     link: Option<LinkTarget>,
+    /// A plain press on a file hyperlink, held back from the program: a release
+    /// opens the file, a drag hands the press on.
+    held_link: Option<(PathBuf, Option<u32>, Point<Pixels>)>,
     /// Right-clicks go to the program when it takes the mouse (Shift: the menu).
     pub right_click_to_program: bool,
     grid: Rc<RefCell<Grid>>,
@@ -250,6 +255,7 @@ impl TerminalView {
             selection_scroll: None,
             cwd: None,
             link: None,
+            held_link: None,
             right_click_to_program: false,
             grid: Rc::new(RefCell::new(Grid {
                 vt: Vt::new(size_hint.0.max(2), size_hint.1.max(1)),
@@ -895,8 +901,42 @@ impl TerminalView {
         self.grid.borrow().hover.is_some()
     }
 
-    /// The link at a window position, and where it shows.
-    fn link_at(&self, pos: Point<Pixels>) -> Option<(LinkTarget, vt::Spans)> {
+    /// Opens a link: files with the `file_link_command` setting when it is set.
+    fn open_link(&self, target: LinkTarget, cx: &mut Context<Self>) {
+        match target {
+            LinkTarget::External(links::Target::File(path, line)) if crate::settings::get().file_link_command.is_some() && path.is_file() => {
+                cx.emit(TerminalEvent::OpenFile(path, line))
+            }
+            LinkTarget::External(target) => links::open(&target),
+            LinkTarget::Terminal(address) => cx.emit(TerminalEvent::Peek(address)),
+        }
+    }
+
+    /// The file a plain press holds back from the program: a program's own
+    /// hyperlink to a file, when `file_link_plain_click` is on.
+    fn plain_click_file(&self, ev: &MouseDownEvent) -> Option<(PathBuf, Option<u32>)> {
+        let s = crate::settings::get();
+        if !s.file_link_plain_click || s.file_link_command.is_none() || ev.click_count != 1 || ev.modifiers.modified() {
+            return None;
+        }
+        match self.link_at(ev.position)? {
+            (LinkTarget::External(links::Target::File(path, line)), _, true) if path.is_file() => Some((path, line)),
+            _ => None,
+        }
+    }
+
+    /// The held press becomes a normal one, at the cell it was made on.
+    fn release_held_link(&mut self, mods: Modifiers, cx: &mut Context<Self>) {
+        if let Some((_, _, at)) = self.held_link.take()
+            && !self.mouse(GHOSTTY_MOUSE_ACTION_PRESS, Some(MouseButton::Left), at, mods)
+        {
+            self.start_selection(at, cx);
+        }
+    }
+
+    /// The link at a window position, where it shows, and whether the program
+    /// marked it as a hyperlink (OSC 8).
+    fn link_at(&self, pos: Point<Pixels>) -> Option<(LinkTarget, vt::Spans, bool)> {
         let g = self.grid.borrow();
         let (x, y) = local(&g, pos);
         let (col, row) = (x / f32::from(g.cell.width), y / f32::from(g.cell.height));
@@ -905,7 +945,7 @@ impl TerminalView {
             // In lines joined back together only a file that exists proves the join right.
             if let Some(range) = links::find(text, at)
                 && let Some(link) = links::resolve(&text[range.clone()], self.cwd.as_deref())
-                && (!joined || matches!(link, links::Target::File(_)))
+                && (!joined || matches!(link, links::Target::File(..)))
             {
                 target = Some(LinkTarget::External(link));
                 return Some(range);
@@ -919,8 +959,9 @@ impl TerminalView {
             Some(range)
         })?;
         // OSC 8 links bypass text detection.
+        let hyperlink = target.is_none();
         let target = target.or_else(|| links::resolve(&hit.target, self.cwd.as_deref()).map(LinkTarget::External))?;
-        Some((target, hit.spans))
+        Some((target, hit.spans, hyperlink))
     }
 
     fn start_selection(&mut self, pos: Point<Pixels>, cx: &mut Context<Self>) {
@@ -1893,7 +1934,7 @@ impl Render for TerminalView {
         let cell = cell_size(window);
         let hover = self.grid.borrow().hover;
         let found = hover.filter(|_| link_mods(&window.modifiers())).and_then(|pos| self.link_at(pos));
-        let (link, spans) = found.unzip();
+        let (link, spans) = found.map(|(link, spans, _)| (link, spans)).unzip();
         self.link = link;
         self.grid.borrow_mut().link_spans = spans.unwrap_or_default();
         let grid = self.grid.clone();
@@ -1960,12 +2001,13 @@ impl Render for TerminalView {
             .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                 this.focus.focus(window, cx);
                 if link_mods(&ev.modifiers)
-                    && let Some((target, _)) = this.link_at(ev.position)
+                    && let Some((target, _, _)) = this.link_at(ev.position)
                 {
-                    match target {
-                        LinkTarget::External(target) => links::open(&target),
-                        LinkTarget::Terminal(address) => cx.emit(TerminalEvent::Peek(address)),
-                    }
+                    this.open_link(target, cx);
+                    return;
+                }
+                if let Some((path, line)) = this.plain_click_file(ev) {
+                    this.held_link = Some((path, line, ev.position));
                     return;
                 }
                 let mut g = this.grid.borrow_mut();
@@ -2043,6 +2085,15 @@ impl Render for TerminalView {
                                         cx.notify();
                                         return;
                                     }
+                                    if let Some((_, _, at)) = &this.held_link {
+                                        let cell = this.grid.borrow().cell;
+                                        let moved = ev.position - *at;
+                                        if ev.pressed_button != Some(MouseButton::Left) {
+                                            this.held_link = None;
+                                        } else if moved.x.abs() >= cell.width / 2. || moved.y.abs() >= cell.height / 2. {
+                                            this.release_held_link(ev.modifiers, cx);
+                                        }
+                                    }
                                     if !this.selecting && ev.pressed_button.is_some() && !this.grid.borrow().buttons_down.is_empty() {
                                         this.mouse(GHOSTTY_MOUSE_ACTION_MOTION, ev.pressed_button, ev.position, ev.modifiers);
                                     }
@@ -2061,6 +2112,13 @@ impl Render for TerminalView {
                         window.on_mouse_event(move |ev: &MouseUpEvent, phase, _, cx| {
                             if phase == DispatchPhase::Capture {
                                 let _ = selection_view.update(cx, |this, cx| {
+                                    if ev.button == MouseButton::Left
+                                        && let Some((path, line, _)) = this.held_link.take()
+                                    {
+                                        cx.emit(TerminalEvent::OpenFile(path, line));
+                                        cx.stop_propagation();
+                                        return;
+                                    }
                                     if this.scrollbar_grab.is_some() {
                                         if ev.button == MouseButton::Left {
                                             this.scrollbar_grab = None;

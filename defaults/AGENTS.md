@@ -258,13 +258,14 @@ Properties any node can have:
   from left `on_mouse_down` and `dragTarget("space" | "tab" | "pane" | "mod", id, event)`
   from `on_mouse_move` on destination rows. The app owns the drag until release or Escape;
   it requires a four-pixel move before dropping and uses the destination event's bounds.
-  A tab dropped on a space moves intact. A pane becomes a new tab there. Drops on tabs
-  put a tab before or after that tab, by the hovered half, which an insertion bar marks;
-  a pane drop adds the pane beside the tab's focused pane. Moves stay on the
+  A tab dropped on a space moves intact. A pane becomes a new tab there. A tab dropped
+  on the outer 30% of another tab goes before or after it, which an insertion bar marks;
+  dropped on its middle, which a box marks, it splits into that tab beside its focused
+  pane, like `tab.move {id, tab}`. A pane drop adds the pane beside the tab's focused pane. Moves stay on the
   same machine, including between remote spaces. A `mod` target moves nothing; the drop
   sends the reporting mod's `nextCommand()` `drop {"target": id, "tab" | "pane": dragged}`,
   on any machine. `panes()` exposes `movable`.
-  Mouse Back and Forward traverse actual keyboard visits across tabs and spaces from terminals or the sidebar. History survives app restarts in the saved view. Closed panes are skipped; visiting another pane clears Forward. `pane.back` and `pane.forward` take the same Back and Forward steps; `other_space: true` skips the panes of the shown space.
+  Mouse Back and Forward traverse actual keyboard visits across tabs and spaces from terminals or the sidebar. History survives app restarts in the saved view. Closed panes are skipped; visiting another pane clears Forward. `pane.back` and `pane.forward` take the same Back and Forward steps; `other_space: true` skips the panes of the shown space. Closing the shown space takes one Back step, preferring a pane whose space shares the closed space's group from `space.groups {groups: {spaceId: group}}` (a mod's folders, say).
   Tilting the mouse wheel right or left runs `pane.next` or `pane.prev`; holding the tilt repeats it. Shift+wheel still scrolls sideways. Over a window overlay the tilt goes to that window's mod instead, as a `ScrollWheelEvent` with `delta_lines.x` and no `y`.
 - `floating`: blocks over this node (below).
 - `window_drag: true`: dragging the node moves the window, a double-click
@@ -388,6 +389,36 @@ The tab block says how each pane of the shown tab is wrapped:
 - `lone: true` frames a tab's only pane too (default: only when split).
 - Each layout has its own, so one can stay bare while another makes
   every pane a card.
+
+### Pane sidebars
+
+A pane can carry a sidebar on its left or right edge, like the window's
+sidebar but owned by that one pane. The terminal keeps the remaining
+width, so its program sees fewer columns. Several mods share one pane's
+sidebar as tabs: a strip on top selects them, ✕ closes one, + lists the
+mods whose `mod.json` has `"sidebar"`, and the header ✕ hides it.
+
+- `pane.sidebar.open {mod?, pane? | terminal?, id?, title?, props?, side?, px?, min?, max?, focus?}`
+  adds the mod as a tab (`id` defaults to the mod name; opening the same
+  id again replaces its props) and shows the sidebar. Without `mod` it
+  shows the sidebar again, selecting `id` if given. `side` is `left` or
+  `right`; `px`, `min`, `max` size it; `focus: true` gives it the keyboard.
+- `pane.sidebar.close {pane? | terminal?, id?}`: with `id`, closes that
+  tab (the last one removes the sidebar); without, hides the sidebar and
+  keeps its tabs.
+- `pane.sidebar.toggle {…same as open}` hides a shown sidebar (or a shown
+  `id`), else opens it.
+- `pane.sidebar.focus {pane? | terminal?}` moves the keyboard into the
+  shown sidebar tab, or back to the terminal. Esc in a sidebar returns to
+  the terminal too.
+- Without `pane` or `terminal`, these act on the focused pane (or the pane
+  whose sidebar holds the keyboard).
+- A sidebar copy gets `props().pane`, `props().terminal` and
+  `props().sidebar` (its tab id) on top of the props passed; it closes
+  itself with `run("pane.sidebar.close", {pane: props().pane, id: props().sidebar})`.
+- `panes()` reports each pane's `sidebar` (open, side, px, active, tabs).
+  Sidebars live in the tab with their pane, so they move, swap and
+  persist with it; dragging the divider sets the width.
 
 ### Floating blocks
 
@@ -562,7 +593,7 @@ The main ones:
   terminals start in that machine's home unless folder, and its tabs and
   splits stay there; `spaces()` gives each space's `machine`, null here),
   `space.close {id?, confirmed?}`, `space.rename {id?, name}` ("": Herdr's name again),
-  `space.move {id, index}`, `space.select {index | id}`, `space.next`, `space.prev`,
+  `space.move {id, index}`, `space.select {index | id}`, `space.next`, `space.prev`, `space.groups {groups}`,
   `space.from {pane | tab, index?}` (a pane, in a tab of its own, or a whole tab becomes
   a new space on its machine; index starts at 1 and defaults to right after the source space;
   the source space must keep a pane).
@@ -577,6 +608,7 @@ The main ones:
   closes its space; agents pass confirmed: true),
    `tab.rename {id?, name}` ("": its number again), `tab.move {id, index?, space?}`
    (index starts at 1, space defaults to its current space, omitted index appends),
+   `tab.move {id, tab}` (splits the whole tab into another tab, right of its focused pane; the source tab closes),
   `tab.select {index | id}`, `tab.next`, `tab.prev`,
   `tab.settle {id?}`, `tab.unsettle {id?}` (index, next and prev
   skip settled tabs).
@@ -595,6 +627,8 @@ The main ones:
   `pane.go` also reaches visible mods whose `mod.json` says `"focusable": true`, and
   starts from that mod while it holds the keyboard.
   `pane.swap` uses geometry only. Focus history lasts until the window closes.
+  `pane.sidebar.open`, `pane.sidebar.close`, `pane.sidebar.toggle` and
+  `pane.sidebar.focus` manage a pane's own sidebar (see Pane sidebars).
   `pane.focus {terminal}` prefers the first visible layout terminal block showing that
   address, then its model pane. Clicking a terminal block focuses it too.
   While a layout terminal block is focused, implicit split/close/zoom/go/swap and
@@ -768,6 +802,16 @@ What's about the user, never a look:
   track the mouse, including Shift+right-click, in every pane (default `true`).
   Herdr's terminal menu stays closed even when the program does not track the
   mouse. This overrides `terminal.right_click` and preserves Shift+left selection.
+- `file_link_command`: an argv that opens file links (Cmd+click on macOS,
+  Ctrl+click elsewhere) instead of the system handler, such as
+  `["~/.local/bin/open-in-split"]`. Herdr appends the file's path, then its line
+  when the link names one (`src/main.rs:42`, `file:///x.md#L42`); `HERDR_PANE`
+  and `HERDR_TERMINAL` name the clicked pane. `file://` links of this machine
+  count as files. Folders and missing files still go to the system.
+- `file_link_plain_click`: `true` also opens a program's own file hyperlinks
+  (OSC 8, such as markdown links in agent TUIs) on a plain click with
+  `file_link_command` (default `false`). Dragging from the link still selects
+  or reaches the program.
 - `telemetry`: `false` stops anonymous usage data and deletes what wasn't
   sent (on when absent; Settings → Privacy shows each report word for
   word, and `telemetry()` in mods). Once a day the app sends counts:
@@ -873,6 +917,10 @@ selection and IME can lag the retained content until completion or timeout.
   (`this.handle.focus()`) and handle keys with `on_key_down`. The copy gets `"focus"`
   again after a popup over it closes. Leave with `run("pane.go", {direction})`.
   Without this opt-in, navigation and clicks stay unchanged.
+
+- `"sidebar": { "title": "Notes", "side": "right", "px": 320, "min": 200, "max": 600 }`
+  in `mod.json` offers the mod in a pane sidebar's + list and gives
+  `pane.sidebar.open` its defaults (all keys optional).
 
 - The first time Herdr sees a folder, it docks one copy per `mod.json` into
   the shown layout (`"none"`: only where a layout or another mod puts it).

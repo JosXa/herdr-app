@@ -7,7 +7,8 @@ up agents and programs, read `hc --skill` and use hc.
 Your terminal address is `$HC_TERMINAL_ID`; it is not a pane ID.
 
 Move existing work with `tab.move {id, space, index?}` or `pane.move {pane, space}`
-(the pane becomes a new tab), or `pane.move {pane, tab}` to split into a tab.
+(the pane becomes a new tab), or `pane.move {pane, tab}` and `tab.move {id, tab}`
+to split a pane or a whole tab into a tab.
 Moves preserve running processes and IDs and require the same machine, including
 between spaces on one remote machine. Empty source tabs and spaces close.
 
@@ -106,6 +107,9 @@ those files or the generated guide. The app rewrites them on start.
 - Home defaults to `~/.config/herdr-app`; `HERDR_APP_HOME` selects another.
 - Set `terminal_context_menu: false` in `settings.json` to pass all right-clicks
   to panes, including Shift+right-click. See the installed guide for mouse tracking.
+- Set `file_link_command` to an argv to open clicked file links with your own
+  program (it gets the path, then the line); `file_link_plain_click: true`
+  extends it to plain clicks on program hyperlinks.
 - Mods live in `mods/<name>/` with `main.js` and optional `mod.json`.
   They are trusted JavaScript with command and network access.
   `"focusable": true` in `mod.json` lets `pane.go` move onto a copy; it receives

@@ -38,7 +38,7 @@ pub const COMMANDS: &[Command] = &[
         "Make a tab in a space (default: the selected one; name default: none, so it's called by its number) with a terminal in folder (default: the focused terminal's), optionally an agent (argv) and its first message (task); or with a mod as its only pane (`mod`, its `props`: a file, a board). With no space open, a person's new tab starts a space (as space.new)."),
     cmd("tab.close", &[opt("id"), opt("confirmed")], "Close a tab and end its terminals."),
     cmd("tab.rename", &[opt("id"), opt("name")], "Rename a tab (asks the person when no name; an empty name: called by its number again)."),
-    cmd("tab.move", &[req("id"), opt("index"), opt("space")], "Move a tab to a position (1 = first), or append it to a space on the same machine."),
+    cmd("tab.move", &[req("id"), opt("index"), opt("space"), opt("tab")], "Move a tab to a position (1 = first), or append it to a space on the same machine. Tab splits it into another tab beside that tab's focused pane."),
     cmd("space.from", &[opt("pane"), opt("tab"), opt("index")], "Make a space from a pane (in a tab of its own) or a whole tab, keeping their processes, at a position (1 = first; default: after the source space). The source space must keep a pane."),
     cmd("pane.move", &[req("pane"), opt("space"), opt("tab"), opt("target"), opt("toward"), opt("edge")], "Move a pane to a new tab in a space, or beside a target pane or into a tab on the same machine. Toward (left, right, up, down) targets the shown neighbor in that direction. Edge: left, right, top, bottom; center swaps within a tab."),
     cmd("pane.split", &[req("direction"), opt("pane"), opt("argv"), opt("mod"), opt("props")], "Split a pane (default: the focused one) \"right\" or \"down\" with a new terminal, or with a mod (`mod`, its `props`) beside it."),
@@ -53,6 +53,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("space.select", &[opt("index"), opt("id")], "Show a space (by position or id)."),
     cmd("space.next", &[], "Show the next space."),
     cmd("space.prev", &[], "Show the previous space."),
+    cmd("space.groups", &[req("groups")], "Group spaces, e.g. by sidebar folder ({space id: group name}; replaces the last call). Closing the shown space goes back to the pane focused most recently, preferring one in the closed space's group."),
     cmd("tab.select", &[opt("index"), opt("id")], "Show a tab (by position in the space, or id)."),
     cmd("tab.settle", &[opt("id")], "Put a tab away on this screen (default: the shown one): out of the lists, still running. It comes back when shown or when an agent in it needs you."),
     cmd("tab.unsettle", &[opt("id")], "Bring a settled tab back to the lists."),
@@ -67,6 +68,10 @@ pub const COMMANDS: &[Command] = &[
     cmd("pane.forward", &[opt("other_space")], "Go forward again after pane.back, as mouse Forward does (other_space: true skips the shown space's panes)."),
     cmd("pane.go", &[req("direction")], "Focus the pane or focusable mod to the \"left\", \"right\", \"up\" or \"down\"."),
     cmd("pane.swap", &[req("direction")], "Swap the focused pane with its neighbor in a direction."),
+    cmd("pane.sidebar.open", &[opt("mod"), opt("pane"), opt("terminal"), opt("id"), opt("title"), opt("props"), opt("side"), opt("px"), opt("min"), opt("max"), opt("focus")], "Open a pane's own sidebar (default: the focused pane) on a mod tab: adds it (id defaults to the mod name; the same id replaces it) or, without mod, shows tab id or the last shown. The pane keeps the rest of its width. side: \"left\" or \"right\"; px, min, max: its width; focus: true gives it the keyboard."),
+    cmd("pane.sidebar.close", &[opt("pane"), opt("terminal"), opt("id")], "Hide a pane's sidebar, or with id remove that tab (the last tab removes the sidebar)."),
+    cmd("pane.sidebar.toggle", &[opt("mod"), opt("pane"), opt("terminal"), opt("id"), opt("title"), opt("props"), opt("side"), opt("px"), opt("min"), opt("max"), opt("focus")], "Open a pane's sidebar as pane.sidebar.open does, or hide it when it already shows that tab (or any tab, without mod and id)."),
+    cmd("pane.sidebar.focus", &[opt("pane"), opt("terminal")], "Give a pane's open sidebar the keyboard, or give it back to the pane when the sidebar has it (Esc in a sidebar)."),
     cmd("terminal.peek", &[req("terminal")], "Peek at a running terminal over the tab, with keep-as-tab and close controls."),
     cmd("terminal.show", &[opt("terminal"), opt("pane")], "Show a terminal in a pane for now, in place of its own (no terminal: back)."),
     cmd("terminal.copy", &[], "Copy the focused terminal's selection. With nothing selected, that key goes to the program."),
@@ -229,6 +234,7 @@ mod tests {
         assert_eq!(names.len(), COMMANDS.len());
         assert_eq!(shorthand(find("tab.select").unwrap(), "3"), json!({ "index": 3 }));
         assert_eq!(shorthand(find("pane.split").unwrap(), "right"), json!({ "direction": "right" }));
+        assert_eq!(shorthand(find("pane.sidebar.toggle").unwrap(), "notes"), json!({ "mod": "notes" }));
         let move_ = find("space.move").unwrap();
         assert_eq!(missing(move_, &json!({ "id": " ", "index": 1 })), Some("id"));
         assert_eq!(missing(move_, &json!({ "id": "sp1", "index": 1 })), None);

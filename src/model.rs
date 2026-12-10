@@ -79,6 +79,7 @@ pub struct Model {
     pub spaces: Vec<Space>,
     /// The selected space.
     pub active: Option<String>,
+    pub closed_active: Option<String>,
     pub recent: Vec<Recent>,
     /// Each pane's live folder, for its display name.
     pub pane_folders: BTreeMap<String, String>,
@@ -260,6 +261,7 @@ impl Model {
         self.spaces.push(Space { id: id.to_owned(), name: name.to_owned(), folder: folder.to_owned(), machine: None, tabs: vec![ctx], active });
         self.recent.retain(|r| r.name != name);
         self.active = Some(id.to_owned());
+        self.closed_active = None;
     }
 
     /// Adds a tab at the end of the space and selects it (not the space).
@@ -342,6 +344,34 @@ impl Model {
         let to = index.map_or(target.tabs.len(), |i| i.saturating_sub(1).min(target.tabs.len()));
         target.tabs.insert(to, tab);
         self.select_tab(id);
+        true
+    }
+
+    /// Splits a whole tab in beside the focused pane of another tab on the same machine, keeping its
+    /// layout and pane IDs. The source tab closes, and its space too if it was the last tab.
+    pub fn merge_tab(&mut self, source: &str, into: &str) -> bool {
+        if source == into { return false; }
+        let (Some(from), Some(to)) = (self.space_of(source), self.space_of(into)) else { return false };
+        if from.machine != to.machine { return false; }
+        let machine = from.machine.clone();
+        let (Some(tab), Some(destination)) = (from.tab(source).cloned(), to.tab(into)) else { return false };
+        let Some(target) = destination.focused_pane() else { return false };
+        let mut root = destination.root.clone();
+        let mut block = match tab.root.children() {
+            [only] => only.clone(),
+            _ => Node { id: self.fresh_id_on("s", machine.as_deref()), ..tab.root.clone() },
+        };
+        block.size = None;
+        let container = self.fresh_id_on("s", machine.as_deref());
+        if !root.split(&target, Axis::Row, block, container) { return false; }
+        self.remove_tab(source);
+        let destination = self.tab_mut(into).unwrap();
+        destination.root = root;
+        destination.zoomed = None;
+        match tab.focused_pane() {
+            Some(pane) => self.focus_pane(&pane),
+            None => self.select_tab(into),
+        };
         true
     }
 
@@ -460,6 +490,7 @@ impl Model {
         self.recent.truncate(20);
         if was_active {
             self.active = self.spaces.get(pi).or(self.spaces.last()).map(|p| p.id.clone());
+            self.closed_active = Some(p.id.clone());
         }
         p.tabs.iter().flat_map(|c| addresses(&c.root)).collect()
     }
@@ -474,6 +505,7 @@ impl Model {
         let Some(p) = self.spaces.iter_mut().find(|p| p.tab(ctx).is_some()) else { return false };
         p.select(ctx);
         self.active = Some(p.id.clone());
+        self.closed_active = None;
         self.unsettle(ctx);
         true
     }
@@ -880,6 +912,34 @@ mod tests {
         assert_eq!(m.recent[0].name, "api");
         assert!(m.move_tab("c2", "p2", Some(1)));
         assert_eq!(m.space("p2").unwrap().tabs[0].id, "c2");
+    }
+
+    #[test]
+    fn merged_tabs_split_in_beside_the_focused_pane_and_keep_their_layout() {
+        let mut m = model_with_one();
+        m.split("x1", Axis::Column, "x4", "t4");
+        m.tab_mut("c1").unwrap().focus("x1");
+        m.add_tab("p1", Tab::new("c2", "single", "x2", "t2"));
+        m.add_space("p2", "web", "/web", Tab::new("c3", "target", "x3", "t3"));
+        m.split("x3", Axis::Row, "x5", "t5");
+        m.tab_mut("c3").unwrap().focus("x3");
+        let before = format!("{:?}", m.spaces);
+        for (source, into) in [("c1", "c1"), ("missing", "c3"), ("c1", "missing"), ("x1", "c3")] {
+            assert!(!m.merge_tab(source, into));
+            assert_eq!(format!("{:?}", m.spaces), before);
+        }
+        assert!(m.merge_tab("c1", "c3"));
+        assert!(m.tab("c1").is_none());
+        let target = m.tab("c3").unwrap();
+        assert_eq!(target.root.panes().iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["x3", "x1", "x4", "x5"]);
+        assert_eq!(target.root.parent_of("x1").unwrap().axis(), Some(Axis::Column));
+        assert!(target.root.find("c1").is_none());
+        assert_eq!(m.address_of("x4").as_deref(), Some("t4"));
+        assert_eq!(m.focused_pane().as_deref(), Some("x1"));
+        assert!(m.merge_tab("c2", "c3"));
+        assert!(m.space("p1").is_none());
+        assert_eq!(m.focused_pane().as_deref(), Some("x2"));
+        assert_eq!(m.tab("c3").unwrap().root.panes().len(), 5);
     }
 
     #[test]
