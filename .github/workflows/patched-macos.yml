@@ -22,6 +22,14 @@ jobs:
           version: 0.16.0
       - run: scripts/package
       - run: cargo install --locked --git https://github.com/JosXa/herdr-ctrl --rev 6c916ebe67c1af4d51565f7079d9e10f5aca5071 herdr-ctrl
+      - run: |
+          curl -fsSL https://releases.herdr.dev/core/0.1.18/herdr-core-macos-aarch64.tar.gz -o "$RUNNER_TEMP/core.tar.gz"
+          echo "77d8af092e25ae650f4424d6dad27514f6916a11d807fb0752858cd27c21e4fc  $RUNNER_TEMP/core.tar.gz" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/core" "$HOME/.local/bin"
+          tar -xzf "$RUNNER_TEMP/core.tar.gz" -C "$RUNNER_TEMP/core"
+          install -m 755 "$RUNNER_TEMP/core/herdr-core" "$HOME/.local/bin/herdr-core"
+          install -m 755 "$RUNNER_TEMP/core/hc" "$HOME/.local/bin/hc"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: python3 tests/exec_stdin.py target/release/herdr-app
       - run: shasum -a 256 dist/herdr-app-macos-aarch64.tar.gz
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
