@@ -28,7 +28,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/core" "$HOME/.local/bin"
           tar -xzf "$RUNNER_TEMP/core.tar.gz" -C "$RUNNER_TEMP/core"
           install -m 755 "$RUNNER_TEMP/core/herdr-core" "$HOME/.local/bin/herdr-core"
-          install -m 755 "$RUNNER_TEMP/core/hc" "$HOME/.local/bin/hc"
+          ln -s herdr-core "$HOME/.local/bin/hc"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: python3 tests/exec_stdin.py target/release/herdr-app
       - run: shasum -a 256 dist/herdr-app-macos-aarch64.tar.gz
