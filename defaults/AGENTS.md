@@ -265,7 +265,7 @@ Properties any node can have:
   same machine, including between remote spaces. A `mod` target moves nothing; the drop
   sends the reporting mod's `nextCommand()` `drop {"target": id, "tab" | "pane": dragged}`,
   on any machine. `panes()` exposes `movable`.
-  Mouse Back and Forward traverse actual keyboard visits across tabs and spaces from terminals or the sidebar. History survives app restarts in the saved view. Closed panes are skipped; visiting another pane clears Forward. `pane.back` and `pane.forward` take the same Back and Forward steps; `other_space: true` skips the panes of the shown space.
+  Mouse Back and Forward traverse actual keyboard visits across tabs and spaces from terminals or the sidebar. History survives app restarts in the saved view. Closed panes are skipped; visiting another pane clears Forward. `pane.back` and `pane.forward` take the same Back and Forward steps; `other_space: true` skips the panes of the shown space. Closing the shown space takes one Back step, preferring a pane whose space shares the closed space's group from `space.groups {groups: {spaceId: group}}` (a mod's folders, say).
   Tilting the mouse wheel right or left runs `pane.next` or `pane.prev`; holding the tilt repeats it. Shift+wheel still scrolls sideways. Over a window overlay the tilt goes to that window's mod instead, as a `ScrollWheelEvent` with `delta_lines.x` and no `y`.
 - `floating`: blocks over this node (below).
 - `window_drag: true`: dragging the node moves the window, a double-click
@@ -593,7 +593,7 @@ The main ones:
   terminals start in that machine's home unless folder, and its tabs and
   splits stay there; `spaces()` gives each space's `machine`, null here),
   `space.close {id?, confirmed?}`, `space.rename {id?, name}` ("": Herdr's name again),
-  `space.move {id, index}`, `space.select {index | id}`, `space.next`, `space.prev`,
+  `space.move {id, index}`, `space.select {index | id}`, `space.next`, `space.prev`, `space.groups {groups}`,
   `space.from {pane | tab, index?}` (a pane, in a tab of its own, or a whole tab becomes
   a new space on its machine; index starts at 1 and defaults to right after the source space;
   the source space must keep a pane).

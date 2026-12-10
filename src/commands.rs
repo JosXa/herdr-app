@@ -53,6 +53,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("space.select", &[opt("index"), opt("id")], "Show a space (by position or id)."),
     cmd("space.next", &[], "Show the next space."),
     cmd("space.prev", &[], "Show the previous space."),
+    cmd("space.groups", &[req("groups")], "Group spaces, e.g. by sidebar folder ({space id: group name}; replaces the last call). Closing the shown space goes back to the pane focused most recently, preferring one in the closed space's group."),
     cmd("tab.select", &[opt("index"), opt("id")], "Show a tab (by position in the space, or id)."),
     cmd("tab.settle", &[opt("id")], "Put a tab away on this screen (default: the shown one): out of the lists, still running. It comes back when shown or when an agent in it needs you."),
     cmd("tab.unsettle", &[opt("id")], "Bring a settled tab back to the lists."),

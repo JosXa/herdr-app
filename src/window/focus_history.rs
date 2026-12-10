@@ -82,4 +82,20 @@ impl AppWindow {
         }
         self.save_view();
     }
+
+    pub(super) fn return_from_closed_space(&mut self) {
+        let Some(closed) = self.model.closed_active.take() else { return };
+        let model = &self.model;
+        let documents = &self.documents;
+        let groups = &self.space_groups;
+        let closed_group = groups.get(&closed);
+        let live = |pane: &str| model.tab_of(pane).is_some();
+        let loaded = |pane: &str| documents.get(pane.split_once('/').map_or("", |(machine, _)| machine)).is_some_and(|slot| slot.document.is_some());
+        let same_group = |pane: &str| model.space_of(pane).map(|space| groups.get(&space.id)) == Some(closed_group);
+        let pane = self.focus_history.destination(NavigationDirection::Back, None, live, loaded, same_group)
+            .or_else(|| self.focus_history.destination(NavigationDirection::Back, None, live, loaded, |_| true));
+        if let Some(pane) = pane {
+            self.model.focus_pane(&pane);
+        }
+    }
 }

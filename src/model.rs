@@ -79,6 +79,7 @@ pub struct Model {
     pub spaces: Vec<Space>,
     /// The selected space.
     pub active: Option<String>,
+    pub closed_active: Option<String>,
     pub recent: Vec<Recent>,
     /// Each pane's live folder, for its display name.
     pub pane_folders: BTreeMap<String, String>,
@@ -260,6 +261,7 @@ impl Model {
         self.spaces.push(Space { id: id.to_owned(), name: name.to_owned(), folder: folder.to_owned(), machine: None, tabs: vec![ctx], active });
         self.recent.retain(|r| r.name != name);
         self.active = Some(id.to_owned());
+        self.closed_active = None;
     }
 
     /// Adds a tab at the end of the space and selects it (not the space).
@@ -488,6 +490,7 @@ impl Model {
         self.recent.truncate(20);
         if was_active {
             self.active = self.spaces.get(pi).or(self.spaces.last()).map(|p| p.id.clone());
+            self.closed_active = Some(p.id.clone());
         }
         p.tabs.iter().flat_map(|c| addresses(&c.root)).collect()
     }
@@ -502,6 +505,7 @@ impl Model {
         let Some(p) = self.spaces.iter_mut().find(|p| p.tab(ctx).is_some()) else { return false };
         p.select(ctx);
         self.active = Some(p.id.clone());
+        self.closed_active = None;
         self.unsettle(ctx);
         true
     }

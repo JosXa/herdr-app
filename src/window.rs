@@ -466,6 +466,7 @@ pub struct AppWindow {
     tab_shown: bool,
     pane_history: Vec<String>,
     focus_history: focus_history::FocusHistory,
+    space_groups: HashMap<String, String>,
     wheel_tilt: wheel_tilt::WheelTilt,
     restoring_history: Option<String>,
     window_active: bool,
@@ -570,6 +571,7 @@ impl AppWindow {
             tab_shown: true,
             pane_history: Vec::new(),
             focus_history,
+            space_groups: HashMap::new(),
             wheel_tilt: Default::default(),
             restoring_history,
             window_active: true,
@@ -1436,6 +1438,7 @@ impl AppWindow {
             self.remove_overlay(&id, window, cx);
         }
         self.growth.borrow_mut().retain(|id| self.model.tab(id).is_some());
+        self.return_from_closed_space();
         self.model.order_spaces();
         let (model, live) = (&self.model, &self.live);
         self.swapped.retain(|p, a| model.address_of(p).is_some() && live.contains_key(a));
@@ -3133,6 +3136,11 @@ impl AppWindow {
             "pane.back" | "pane.forward" => {
                 let direction = if name == "pane.back" { gpui::NavigationDirection::Back } else { gpui::NavigationDirection::Forward };
                 return self.navigate_history(direction, a.get("other_space").and_then(Value::as_bool) == Some(true), window, cx);
+            }
+            "space.groups" => {
+                let Some(groups) = a.get("groups").and_then(Value::as_object) else { return self.fail("space.groups needs groups: {space id: group}") };
+                self.space_groups = groups.iter().filter_map(|(space, group)| Some((space.clone(), group.as_str()?.to_owned()))).collect();
+                return;
             }
             "pane.go" | "pane.swap" => {
                 let dir = Self::arg(a, "direction").unwrap_or_default();
@@ -6478,6 +6486,46 @@ export default class Probe extends View {
         quarter_drag(cx, MouseButton::Left, shift_option, before.bottom_left() + point(px(30.), px(-20.)), point(px(-70.), px(0.)), |b| b.top_right(), "top right");
         let after = drawn(cx);
         assert_eq!(after.bottom_left(), before.bottom_left() + point(px(-70.), px(0.)), "the bottom left corner follows the pointer");
+    }
+
+    #[test]
+    fn closing_the_shown_space_goes_back_within_its_group() {
+        in_own_process("closed_space_return");
+    }
+
+    #[gpui::test]
+    fn closed_space_return(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("closed_space_return") { return; }
+        let (view, cx) = open_window(cx, "test", "", json!({"id":"main", "type":"block", "content":{"tab":"active"}}));
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.model = crate::model::Model::default();
+            for id in ["a", "b", "c", "d", "e"] {
+                this.model.add_space(id, id, "", crate::model::Tab::new(&format!("tab-{id}"), id, id, &format!("t-{id}")));
+            }
+            this.documents.entry(String::new()).or_default().document = Some(crate::mirror::Document::capture(&this.model, None));
+            this.run("space.groups", json!({"groups": {"a": "home", "b": "home", "c": "leagues", "d": "home", "e": "leagues"}}), window, cx);
+            window.activate_window();
+            this.sync(window, cx);
+        }));
+        cx.run_until_parked();
+        for id in ["b", "a", "e", "c", "d"] {
+            cx.update(|window, cx| view.update(cx, |this, cx| this.run("pane.focus", json!({"pane": id}), window, cx)));
+            cx.run_until_parked();
+        }
+        for (closed, expected) in [("d", "a"), ("a", "b"), ("b", "c")] {
+            cx.update(|window, cx| view.update(cx, |this, cx| {
+                this.model.remove_space(closed);
+                this.sync(window, cx);
+                assert_eq!(this.model.focused_pane().as_deref(), Some(expected), "closing {closed}");
+            }));
+            cx.run_until_parked();
+        }
+        cx.update(|window, cx| view.update(cx, |this, cx| {
+            this.model.remove_space("e");
+            this.sync(window, cx);
+            assert_eq!(this.model.focused_pane().as_deref(), Some("c"), "a hidden space closing keeps the shown one");
+        }));
     }
 
     #[test]
