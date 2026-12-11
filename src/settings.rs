@@ -411,6 +411,9 @@ pub struct Person {
     /// A plain click on a program's file hyperlink (OSC 8) opens it with `file_link_command`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub file_link_plain_click: bool,
+    /// Where a new space goes among its machine's spaces.
+    #[serde(skip_serializing_if = "NewSpaces::is_bottom")]
+    pub new_spaces: NewSpaces,
     /// Minimum terminal text contrast ratio; 1 leaves program colors unchanged.
     pub minimum_contrast: f32,
     /// macOS Option sends Alt shortcuts, or follows the keyboard layout.
@@ -460,6 +463,20 @@ impl OptionAsAlt {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NewSpaces {
+    #[default]
+    Bottom,
+    Top,
+}
+
+impl NewSpaces {
+    fn is_bottom(&self) -> bool {
+        *self == Self::Bottom
+    }
+}
+
 fn is_true(b: &bool) -> bool {
     *b
 }
@@ -481,6 +498,7 @@ impl Default for Person {
             terminal_context_menu: true,
             file_link_command: None,
             file_link_plain_click: false,
+            new_spaces: NewSpaces::Bottom,
             minimum_contrast: 1.0,
             option_as_alt: OptionAsAlt::Auto,
             appearance: Appearance::System,

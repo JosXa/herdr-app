@@ -802,13 +802,15 @@ fn run_blocking(command: &str, args: &[String], cwd: Option<String>, stdin: Opti
     }
     // Bounded: a chatty command can't fill memory; the rest is drained and dropped.
     let drain = |r: Box<dyn Read + Send>| {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
         std::thread::spawn(move || {
             let mut buf = Vec::new();
             let mut r = r;
             let _ = (&mut r).take(EXEC_OUTPUT).read_to_end(&mut buf);
             let _ = std::io::copy(&mut r, &mut std::io::sink());
-            String::from_utf8_lossy(&buf).into_owned()
-        })
+            let _ = tx.send(String::from_utf8_lossy(&buf).into_owned());
+        });
+        rx
     };
     let out = drain(Box::new(child.stdout.take().unwrap()));
     let err = drain(Box::new(child.stderr.take().unwrap()));
@@ -825,7 +827,10 @@ fn run_blocking(command: &str, args: &[String], cwd: Option<String>, stdin: Opti
             Err(e) => return Err(e.to_string()),
         }
     };
-    Ok((status.code().unwrap_or(-1), out.join().unwrap_or_default(), err.join().unwrap_or_default()))
+    let drain_deadline = Duration::from_secs(2);
+    let stdout = out.recv_timeout(drain_deadline).unwrap_or_default();
+    let stderr = err.recv_timeout(drain_deadline).unwrap_or_default();
+    Ok((status.code().unwrap_or(-1), stdout, stderr))
 }
 
 /// Runs a program on another machine through the core's exec: its exact output.

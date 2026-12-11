@@ -2289,6 +2289,7 @@ impl AppWindow {
             let active = self.model.active.clone();
             self.model.add_space(space, "", &folder, new_ctx);
             self.model.space_mut(space).unwrap().machine = machine;
+            self.model.place_new_space(space, self.person.new_spaces);
             self.model.active = active.or(Some(space.to_owned()));
             return;
         }
@@ -2517,6 +2518,7 @@ impl AppWindow {
         if let Some(p) = self.model.space_mut(&space) {
             p.machine = machine;
         }
+        self.model.place_new_space(&space, self.person.new_spaces);
         Ok(json!({ "space": space, "tab": ctx, "terminal": addr }))
     }
 
@@ -3037,7 +3039,8 @@ impl AppWindow {
                 let folder = self.model.address_of(node).and_then(|t| self.cwds.get(&t).cloned())
                     .or_else(|| self.model.space_of(node).map(|s| s.folder.clone()))
                     .unwrap_or_default();
-                let index = a.get("index").and_then(Value::as_u64).map(|i| i as usize);
+                let index = a.get("index").and_then(Value::as_u64).map(|i| i as usize)
+                    .or((self.person.new_spaces == crate::settings::NewSpaces::Top).then_some(1));
                 let Some(space) = self.model.move_to_new_space(node, &folder, index) else { return self.fail("space.from needs a pane or tab whose space keeps another pane") };
                 self.write_where(cx);
                 self.answer(Ok(json!({ "space": space })));
@@ -3961,6 +3964,27 @@ impl AppWindow {
                 .chain(self.copies.values().filter_map(|c| Some(format!("mod {}: {}", c.inst.name, c.error.as_ref()?))))
                 .chain(self.documents.iter().filter_map(|(m, s)| s.error.as_ref().map(|e| format!("layout {}: {e}", if m.is_empty() { "local" } else { m }))))
                 .collect();
+            let tasks = self.runtime.as_ref().map(|r| r.outstanding_tasks());
+            let tasks_json = tasks.map(|tasks| {
+                let groups: Vec<Value> = tasks
+                    .groups
+                    .into_iter()
+                    .map(|g| json!({
+                        "app": g.app,
+                        "api": g.api,
+                        "detail": g.detail,
+                        "active": g.active_generation,
+                        "owner_alive": g.owner_alive,
+                        "cancelled": g.cancelled,
+                        "count": g.count,
+                    }))
+                    .collect();
+                json!({
+                    "total": tasks.total,
+                    "limit": tasks.limit,
+                    "groups": groups,
+                })
+            });
             return json!({
                 "zoom": round(settings::zoom()),
                 "font_size": round(settings::font_size()),
@@ -3975,6 +3999,7 @@ impl AppWindow {
                     Some(_) => Some("layout".to_owned()),
                     None => self.copies.get(&o.slot).map(|c| c.inst.name.clone()),
                 }).collect::<Vec<_>>(),
+                "tasks": tasks_json,
                 "errors": errors,
             });
         }

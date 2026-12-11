@@ -110,6 +110,8 @@ those files or the generated guide. The app rewrites them on start.
 - Set `file_link_command` to an argv to open clicked file links with your own
   program (it gets the path, then the line); `file_link_plain_click: true`
   extends it to plain clicks on program hyperlinks.
+- Set `new_spaces: "top"` to put new spaces first among their machine's spaces
+  instead of last; commands with an explicit `index` keep it.
 - Mods live in `mods/<name>/` with `main.js` and optional `mod.json`.
   They are trusted JavaScript with command and network access.
   `"focusable": true` in `mod.json` lets `pane.go` move onto a copy; it receives

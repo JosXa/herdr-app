@@ -890,6 +890,9 @@ mod component_callback_value_tests {
 /// single-mount handle: the owning runtime consumes it on its first mount
 /// attempt, including an attempt whose construction or initialization fails.
 /// A foreign runtime is rejected before that consumption.
+pub use scheduler::{OutstandingTaskGroup, OutstandingTasks};
+pub(crate) use scheduler::flush_deferred_render_drain;
+
 pub struct LoadedApplication {
     runtime: Weak<ShellRuntime>,
     view_type: ViewType,
@@ -1531,6 +1534,10 @@ impl ShellRuntime {
     /// Resolution, declaration refresh, module generations, capabilities and
     /// watcher-compatible module leases are identical to the shell's own app
     /// loading path.
+    pub fn outstanding_tasks(&self) -> OutstandingTasks {
+        scheduler::outstanding_tasks(self)
+    }
+
     pub fn load_application(
         self: &Rc<Self>,
         directory: &Path,
@@ -2232,7 +2239,12 @@ impl ShellRuntime {
             .app_modules
             .register_with_dependencies(root.clone(), dependencies);
         let generation = module_lease.generation();
-        let application = ApplicationGeneration::new(self.next_application_generation.get());
+        let label = root
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned);
+        let application =
+            ApplicationGeneration::with_label(self.next_application_generation.get(), label);
         self.next_application_generation.set(
             self.next_application_generation
                 .get()
@@ -2341,13 +2353,17 @@ impl ShellRuntime {
         let instance = match self.construct(view_type) {
             Ok(instance) => instance,
             Err(error) => {
+                scheduler::drain_runtime_jobs(self, window, cx);
                 if let Some(application) = application {
                     self.release_application_generation(&application, cx);
                 }
                 return Err(error);
             }
         };
-        if let Err(error) = self.initialize(&instance, None) {
+        scheduler::drain_runtime_jobs(self, window, cx);
+        let initialized = self.initialize(&instance, None);
+        scheduler::drain_runtime_jobs(self, window, cx);
+        if let Err(error) = initialized {
             if let Some(application) = application {
                 self.release_application_generation(&application, cx);
             }
@@ -2389,8 +2405,12 @@ impl ShellRuntime {
             application.clone(),
         );
         let object = match self.construct(view_type) {
-            Ok(object) => object,
+            Ok(object) => {
+                scheduler::drain_runtime_jobs(self, window, cx);
+                object
+            }
             Err(error) => {
+                scheduler::drain_runtime_jobs(self, window, cx);
                 if let Some(application) = application {
                     self.release_application_generation(&application, cx);
                 }
@@ -2412,6 +2432,7 @@ impl ShellRuntime {
         );
         let initialized = self.initialize(&object, None);
         let nested = self.flush_pending_nested_views(window, cx);
+        scheduler::drain_runtime_jobs(self, window, cx);
         if let Err(error) = initialized.and(nested) {
             if let Some(application) = application {
                 self.release_application_generation(&application, cx);
@@ -3014,8 +3035,12 @@ impl ShellRuntime {
             application.clone(),
         );
         let object = match self.construct(view_type) {
-            Ok(object) => object,
+            Ok(object) => {
+                scheduler::drain_runtime_jobs(self, window, cx);
+                object
+            }
             Err(error) => {
+                scheduler::drain_runtime_jobs(self, window, cx);
                 if let Some(application) = application {
                     self.release_application_generation(&application, cx);
                 }
@@ -3024,6 +3049,7 @@ impl ShellRuntime {
         };
         let initialized = self.initialize(&object, None);
         let nested = self.flush_pending_nested_views(window, cx);
+        scheduler::drain_runtime_jobs(self, window, cx);
         if let Err(error) = initialized.and(nested) {
             if let Some(application) = application {
                 self.release_application_generation(&application, cx);
@@ -3197,7 +3223,14 @@ impl ShellRuntime {
                 self.callbacks.borrow_mut().abort();
                 self.arena.borrow_mut().reset();
                 if let Some(view) = view {
-                    scheduler::drain_after_render(self, view, policy, window, cx);
+                    scheduler::drain_after_render(
+                        self,
+                        view,
+                        policy,
+                        object.application_generation(),
+                        window,
+                        cx,
+                    );
                 }
                 return Err(error);
             }
@@ -3223,7 +3256,14 @@ impl ShellRuntime {
         // the last path it belongs on. It costs one check when nothing is
         // queued, which is the usual case.
         if let Some(view) = view {
-            scheduler::drain_after_render(self, view, policy, window, cx);
+            scheduler::drain_after_render(
+                self,
+                view,
+                policy,
+                object.application_generation(),
+                window,
+                cx,
+            );
         }
 
         Ok(snapshot)
@@ -11611,6 +11651,7 @@ export default class BrokenChild extends View {
                 &runtime,
                 parent_entity.clone(),
                 crate::policy::default(),
+                None,
                 window,
                 cx,
             )

@@ -1641,13 +1641,15 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, w
     let origin = if g.vt.repaint_frozen() {
         point(origin.x, snap(bounds.origin.y + bounds.size.height - px(pad_y) - cell.height * frame.rows.len() as f32))
     } else { origin };
-    let placements = g.vt.placements();
+    let held = g.vt.render_held();
+    let placements = g.vt.placements_for_paint().to_vec();
     let mut images: Vec<(bool, Bounds<Pixels>, Arc<RenderImage>)> = Vec::new();
     let mut keep = std::collections::HashSet::new();
     for p in &placements {
         let key = (p.image, p.generation, p.source);
         keep.insert(key);
-        if !g.images.contains_key(&key)
+        if !held
+            && !g.images.contains_key(&key)
             && let Some((w, h, bgra)) = g.vt.image_bgra(p.image, p.source)
             && let Some(buf) = image::RgbaImage::from_raw(w, h, bgra)
         {

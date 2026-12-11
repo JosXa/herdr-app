@@ -187,6 +187,12 @@ impl Model {
         true
     }
 
+    pub fn place_new_space(&mut self, id: &str, at: crate::settings::NewSpaces) {
+        if at == crate::settings::NewSpaces::Top {
+            self.move_space(id, 1);
+        }
+    }
+
     pub fn active_index(&self) -> Option<usize> {
         let id = self.active.as_deref()?;
         self.spaces.iter().position(|p| p.id == id).or((!self.spaces.is_empty()).then_some(0))
@@ -742,6 +748,26 @@ mod tests {
         assert_eq!(folder_name(r"C:\Users\can\src\api", r"C:\Users\can"), "api");
         assert_eq!(folder_name(r"\\?\C:\Users\can\src\api\", r"C:\Users\can"), "api");
         assert_eq!(folder_name("C:/Users/can/src/web", r"C:\Users\can"), "web");
+    }
+
+    #[test]
+    fn new_spaces_go_first_or_last_among_their_machines_spaces() {
+        use crate::settings::NewSpaces;
+        let mut m = Model::default();
+        let add = |m: &mut Model, id: &str, machine: Option<&str>, at: NewSpaces| {
+            m.add_space(id, id, "", Tab::new(&format!("tab-{id}"), "", &format!("pane-{id}"), &format!("t-{id}")));
+            m.space_mut(id).unwrap().machine = machine.map(str::to_owned);
+            m.place_new_space(id, at);
+        };
+        add(&mut m, "a", None, NewSpaces::Bottom);
+        add(&mut m, "b", None, NewSpaces::Bottom);
+        add(&mut m, "r1", Some("vps"), NewSpaces::Top);
+        add(&mut m, "c", None, NewSpaces::Top);
+        add(&mut m, "r2", Some("vps"), NewSpaces::Top);
+        add(&mut m, "d", None, NewSpaces::Bottom);
+        m.order_spaces();
+        let order: Vec<&str> = m.spaces.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(order, ["c", "a", "b", "d", "r2", "r1"]);
     }
 
     #[test]
