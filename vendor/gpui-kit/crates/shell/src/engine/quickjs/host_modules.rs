@@ -150,7 +150,8 @@ fn host_async_call<'js>(
         Exception::throw_message(&ctx, &format!("`{module}.{function}`: {error}"))
     })?;
 
-    scheduler::awaiting(&ctx, ASYNC_API, async move {
+    let detail = format!("{module}.{function}");
+    scheduler::awaiting_named(&ctx, ASYNC_API, Some(detail), async move {
         work.await
             .map(Bridged)
             .map_err(|error| format!("`{module}.{function}`: {error}"))

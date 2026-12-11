@@ -200,14 +200,26 @@ Applications found below this directory:",
 /// superseded or rolled-back incarnation without guessing from creation time.
 pub(crate) struct ApplicationGeneration {
     id: u64,
+    label: Option<String>,
     active: Cell<bool>,
     pub(crate) close_deadline: Cell<Option<std::time::Instant>>,
 }
 
 impl ApplicationGeneration {
+    #[cfg(test)]
     pub(crate) fn new(id: u64) -> Rc<Self> {
         Rc::new(Self {
             id,
+            label: None,
+            active: Cell::new(true),
+            close_deadline: Cell::new(None),
+        })
+    }
+
+    pub(crate) fn with_label(id: u64, label: Option<String>) -> Rc<Self> {
+        Rc::new(Self {
+            id,
+            label,
             active: Cell::new(true),
             close_deadline: Cell::new(None),
         })
@@ -215,6 +227,10 @@ impl ApplicationGeneration {
 
     pub(crate) fn id(&self) -> u64 {
         self.id
+    }
+
+    pub(crate) fn label(&self) -> Option<&str> {
+        self.label.as_deref()
     }
 
     pub(crate) fn is_active(&self) -> bool {

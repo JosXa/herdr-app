@@ -52,7 +52,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     future::Future,
-    rc::Rc,
+    rc::{Rc, Weak},
     time::Duration,
 };
 
@@ -284,10 +284,63 @@ pub(crate) fn drain_jobs_transactionally(
 /// rendering when it was queued. A notify from there marks the view for the
 /// *next* frame, which is exactly right: the snapshot just published is not
 /// invalidated by work that had not finished when it was built.
+struct PendingRenderDrain {
+    runtime: Weak<ShellRuntime>,
+    view: WeakEntity<ScriptView>,
+    policy: Rc<Policy>,
+    application: Option<Rc<ApplicationGeneration>>,
+}
+
+thread_local! {
+    static PENDING_RENDER_DRAIN: RefCell<Option<PendingRenderDrain>> = const { RefCell::new(None) };
+}
+
+pub(crate) fn flush_deferred_render_drain(
+    runtime: &Rc<ShellRuntime>,
+    window: &mut gpui::Window,
+    cx: &mut gpui::App,
+) {
+    let pending = PENDING_RENDER_DRAIN.with_borrow_mut(|slot| {
+        let matches = slot
+            .as_ref()
+            .and_then(|entry| entry.runtime.upgrade())
+            .is_some_and(|entry_runtime| Rc::ptr_eq(&entry_runtime, runtime));
+        if matches { slot.take() } else { None }
+    });
+    let Some(pending) = pending else {
+        return;
+    };
+    if runtime.job_queue_error().is_some() || !runtime.js_runtime.is_job_pending() {
+        return;
+    }
+    if pending
+        .application
+        .as_ref()
+        .is_some_and(|application| !application.is_active())
+    {
+        return;
+    }
+    let Some(view) = pending.view.upgrade() else {
+        return;
+    };
+    let (guard, _) = scope::enter_with_application(
+        runtime,
+        window,
+        cx,
+        ScopePhase::Task,
+        Some(view),
+        pending.policy,
+        pending.application,
+    );
+    drain_runtime_jobs(runtime, window, cx);
+    drop(guard);
+}
+
 pub fn drain_after_render(
     runtime: &Rc<ShellRuntime>,
     view: Entity<ScriptView>,
     policy: Rc<Policy>,
+    application: Option<Rc<ApplicationGeneration>>,
     window: &mut gpui::Window,
     cx: &mut gpui::App,
 ) {
@@ -298,8 +351,20 @@ pub fn drain_after_render(
         return;
     }
 
+    PENDING_RENDER_DRAIN.with_borrow_mut(|slot| {
+        if slot.is_none() {
+            *slot = Some(PendingRenderDrain {
+                runtime: Rc::downgrade(runtime),
+                view: view.downgrade(),
+                policy: policy.clone(),
+                application: application.clone(),
+            });
+        }
+    });
+
     let mut task = TaskState::new("deferred render drain", Some(view.downgrade()), None);
     task.policy.replace(Some(policy));
+    task.application = application;
     task.runtime = Rc::downgrade(runtime);
     let task = match try_register(task) {
         Ok(task) => task,
@@ -317,17 +382,22 @@ pub fn drain_after_render(
                     tracing::debug!("deferred drain dropped: the shell runtime has shut down");
                     return;
                 };
+                flush_deferred_render_drain(&runtime, window, cx);
+                if !runtime.js_runtime.is_job_pending() {
+                    return;
+                }
                 let Readiness::Ready(Some(view)) = task.readiness() else {
                     tracing::debug!("deferred drain dropped: its owner or policy was cancelled");
                     return;
                 };
-                let (guard, _) = scope::enter_with_runtime(
+                let (guard, _) = scope::enter_with_application(
                     &runtime,
                     window,
                     cx,
                     ScopePhase::Task,
                     Some(view),
                     task.policy(),
+                    task.application.clone(),
                 );
                 drain_runtime_jobs(&runtime, window, cx);
                 drop(guard);
@@ -351,6 +421,11 @@ pub fn drain_after_render(
 #[allow(dead_code)]
 pub fn shutdown(runtime: &ShellRuntime) {
     let runtime = runtime as *const ShellRuntime;
+    PENDING_RENDER_DRAIN.with_borrow_mut(|slot| {
+        if slot.as_ref().is_some_and(|entry| entry.runtime.as_ptr() == runtime) {
+            *slot = None;
+        }
+    });
     TASKS.with_borrow_mut(|tasks| {
         let owned: Vec<_> = tasks
             .values()
@@ -373,6 +448,11 @@ pub fn shutdown(runtime: &ShellRuntime) {
 /// Plugin unload uses this before dropping its view so owner-less timers and
 /// host operations cannot retain or exercise the unloaded plugin's authority.
 pub(crate) fn cancel_policy(policy: &Rc<Policy>) {
+    PENDING_RENDER_DRAIN.with_borrow_mut(|slot| {
+        if slot.as_ref().is_some_and(|entry| Rc::ptr_eq(&entry.policy, policy)) {
+            *slot = None;
+        }
+    });
     TASKS.with_borrow_mut(|tasks| {
         let owned: Vec<_> = tasks
             .values()
@@ -398,6 +478,16 @@ pub(crate) fn cancel_policy(policy: &Rc<Policy>) {
 /// Cancels work owned by exactly one evaluated application incarnation.
 pub(crate) fn cancel_application_generation(generation: &Rc<ApplicationGeneration>) {
     generation.retire();
+    PENDING_RENDER_DRAIN.with_borrow_mut(|slot| {
+        if slot.as_ref().is_some_and(|entry| {
+            entry
+                .application
+                .as_ref()
+                .is_some_and(|candidate| Rc::ptr_eq(candidate, generation))
+        }) {
+            *slot = None;
+        }
+    });
     cancel_where(|task| {
         task.application
             .as_ref()
@@ -412,6 +502,13 @@ pub(crate) fn cancel_application_generation(generation: &Rc<ApplicationGeneratio
 /// are only App-local while this registry is shared across the thread.
 pub(crate) fn cancel_view(runtime: &Rc<ShellRuntime>, entity_id: EntityId) {
     let runtime = Rc::as_ptr(runtime);
+    PENDING_RENDER_DRAIN.with_borrow_mut(|slot| {
+        if slot.as_ref().is_some_and(|entry| {
+            entry.runtime.as_ptr() == runtime && entry.view.entity_id() == entity_id
+        }) {
+            *slot = None;
+        }
+    });
     cancel_where(|task| {
         task.runtime.as_ptr() == runtime
             && task
@@ -864,6 +961,7 @@ struct TaskState {
     id: TaskId,
     /// The JavaScript spelling of whatever created this task, for diagnostics.
     api: &'static str,
+    detail: Option<String>,
     /// `None` means the task was created with `owner: null` and outlives every
     /// view deliberately.
     owner: Option<WeakEntity<ScriptView>>,
@@ -911,6 +1009,7 @@ impl TaskState {
                 id
             }),
             api,
+            detail: None,
             owner,
             policy: RefCell::new(Some(scope::policy())),
             application: scope::current_application_generation(),
@@ -966,6 +1065,11 @@ impl TaskState {
 
     fn clone_callback(&self) -> Option<Persistent<Function<'static>>> {
         self.callback.borrow().clone()
+    }
+
+    fn with_detail(mut self, detail: Option<String>) -> Self {
+        self.detail = detail;
+        self
     }
 
     fn with_rejection(self, reject: Persistent<Function<'static>>) -> Self {
@@ -1219,9 +1323,10 @@ where
 /// over. Ownership, cancellation and scope restoration are identical — a call
 /// whose view has gone away leaves its promise pending rather than inventing an
 /// error for code that was asked to stop.
-pub(super) fn awaiting<'js, T>(
+pub(super) fn awaiting_named<'js, T>(
     ctx: &Ctx<'js>,
     api: &'static str,
+    detail: Option<String>,
     work: impl Future<Output = Result<T, String>> + Send + 'static,
 ) -> JsResult<Promise<'js>>
 where
@@ -1241,6 +1346,7 @@ where
             scope::current_view().map(|view| view.downgrade()),
             Some(Persistent::save(ctx, resolve)),
         )
+        .with_detail(detail)
         .with_rejection(Persistent::save(ctx, reject))
         .with_cancellation(move || {
             let _ = cancel.try_send(());
@@ -1520,6 +1626,83 @@ fn register<'js>(ctx: &Ctx<'js>, task: TaskState) -> JsResult<Rc<TaskState>> {
     try_register(task).map_err(|message| Exception::throw_range(ctx, &message))
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutstandingTaskGroup {
+    pub app: Option<String>,
+    pub api: &'static str,
+    pub detail: Option<String>,
+    pub active_generation: bool,
+    pub owner_alive: bool,
+    pub cancelled: bool,
+    pub count: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutstandingTasks {
+    pub total: usize,
+    pub limit: usize,
+    pub groups: Vec<OutstandingTaskGroup>,
+}
+
+pub(super) fn outstanding_tasks(runtime: &ShellRuntime) -> OutstandingTasks {
+    outstanding_tasks_for_ptr(std::ptr::from_ref(runtime))
+}
+
+fn outstanding_tasks_for_ptr(runtime: *const ShellRuntime) -> OutstandingTasks {
+    let mut counts: std::collections::BTreeMap<(Option<String>, &'static str, Option<String>, bool, bool, bool), usize> =
+        std::collections::BTreeMap::new();
+    let mut total = 0usize;
+    TASKS.with_borrow(|tasks| {
+        for running in tasks.values() {
+            if running.runtime.as_ptr() != runtime {
+                continue;
+            }
+            total += 1;
+            let app = running
+                .application
+                .as_ref()
+                .and_then(|generation| generation.label().map(str::to_owned));
+            let active_generation = running
+                .application
+                .as_ref()
+                .map_or(true, |generation| generation.is_active());
+            let owner_alive = running
+                .owner
+                .as_ref()
+                .map_or(true, |owner| owner.upgrade().is_some());
+            let key = (
+                app,
+                running.api,
+                running.detail.clone(),
+                active_generation,
+                owner_alive,
+                running.cancelled.get(),
+            );
+            *counts.entry(key).or_insert(0) += 1;
+        }
+    });
+    let mut groups: Vec<OutstandingTaskGroup> = counts
+        .into_iter()
+        .map(|((app, api, detail, active_generation, owner_alive, cancelled), count)| {
+            OutstandingTaskGroup {
+                app,
+                api,
+                detail,
+                active_generation,
+                owner_alive,
+                cancelled,
+                count,
+            }
+        })
+        .collect();
+    groups.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.app.cmp(&b.app)));
+    OutstandingTasks {
+        total,
+        limit: MAX_OUTSTANDING_TASKS_PER_RUNTIME,
+        groups,
+    }
+}
+
 fn try_register(task: TaskState) -> std::result::Result<Rc<TaskState>, String> {
     let runtime = task.runtime.as_ptr();
     let outstanding = TASKS.with_borrow(|tasks| {
@@ -1529,9 +1712,21 @@ fn try_register(task: TaskState) -> std::result::Result<Rc<TaskState>, String> {
             .count()
     });
     if outstanding >= MAX_OUTSTANDING_TASKS_PER_RUNTIME {
+        let snapshot = outstanding_tasks_for_ptr(runtime);
+        let summary: Vec<String> = snapshot
+            .groups
+            .iter()
+            .take(5)
+            .map(|group| {
+                let app = group.app.as_deref().unwrap_or("<none>");
+                let kind = group.detail.as_deref().unwrap_or(group.api);
+                format!("{app}:{kind}x{}", group.count)
+            })
+            .collect();
         return Err(format!(
-            "{} exceeded the per-runtime outstanding host task limit of {MAX_OUTSTANDING_TASKS_PER_RUNTIME}",
-            task.api
+            "{} exceeded the per-runtime outstanding host task limit of {MAX_OUTSTANDING_TASKS_PER_RUNTIME} (top: {})",
+            task.api,
+            summary.join(", ")
         ));
     }
     Ok(register_unchecked(task))
@@ -2043,7 +2238,7 @@ mod tests {
         let policy = Rc::new(Policy::default());
 
         context.update(|window, cx| {
-            drain_after_render(&runtime, view.clone(), policy.clone(), window, cx)
+            drain_after_render(&runtime, view.clone(), policy.clone(), None, window, cx)
         });
         cancel_policy(&policy);
         drop(view);
