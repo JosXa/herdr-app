@@ -39,7 +39,7 @@ pub const COMMANDS: &[Command] = &[
     cmd("tab.close", &[opt("id"), opt("confirmed")], "Close a tab and end its terminals."),
     cmd("tab.rename", &[opt("id"), opt("name")], "Rename a tab (asks the person when no name; an empty name: called by its number again)."),
     cmd("tab.move", &[req("id"), opt("index"), opt("space"), opt("tab")], "Move a tab to a position (1 = first), or append it to a space on the same machine. Tab splits it into another tab beside that tab's focused pane."),
-    cmd("space.from", &[opt("pane"), opt("tab"), opt("index")], "Make a space from a pane (in a tab of its own) or a whole tab, keeping their processes, at a position (1 = first; default: after the source space). The source space must keep a pane."),
+    cmd("space.from", &[opt("pane"), opt("tab"), opt("index")], "Make a space from a pane (in a tab of its own) or a whole tab, keeping their processes, at a position (1 = first; default: after the source space, or first with new_spaces top). The source space must keep a pane."),
     cmd("pane.move", &[req("pane"), opt("space"), opt("tab"), opt("target"), opt("toward"), opt("edge")], "Move a pane to a new tab in a space, or beside a target pane or into a tab on the same machine. Toward (left, right, up, down) targets the shown neighbor in that direction. Edge: left, right, top, bottom; center swaps within a tab."),
     cmd("pane.split", &[req("direction"), opt("pane"), opt("argv"), opt("mod"), opt("props")], "Split a pane (default: the focused one) \"right\" or \"down\" with a new terminal, or with a mod (`mod`, its `props`) beside it."),
     cmd("pane.close", &[opt("pane")], "Close a pane and end its terminal."),

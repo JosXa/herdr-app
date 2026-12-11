@@ -812,6 +812,10 @@ What's about the user, never a look:
   (OSC 8, such as markdown links in agent TUIs) on a plain click with
   `file_link_command` (default `false`). Dragging from the link still selects
   or reaches the program.
+- `new_spaces`: `"top"` puts every new space first among its machine's
+  spaces, `"bottom"` (default) last. It covers `space.new`, a person's new
+  space, spaces made for adopted terminals and `space.from` without an
+  `index`, which otherwise lands after its source space.
 - `telemetry`: `false` stops anonymous usage data and deletes what wasn't
   sent (on when absent; Settings → Privacy shows each report word for
   word, and `telemetry()` in mods). Once a day the app sends counts:
