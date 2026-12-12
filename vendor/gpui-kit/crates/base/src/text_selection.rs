@@ -623,16 +623,21 @@ struct CopyItem {
 
 fn resolve_copy_items(mut items: Vec<CopyItem>, cx: &mut App) -> String {
     items.sort_by_key(|item| item.document_order);
-    items
-        .into_iter()
-        .map(|item| {
-            item.callback
-                .map(|callback| callback(cx))
-                .unwrap_or(item.fallback)
-        })
-        .filter(|text| !text.trim().is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
+    let mut result = String::new();
+    for item in items {
+        let text = item
+            .callback
+            .map(|callback| callback(cx))
+            .unwrap_or(item.fallback);
+        if text.is_empty() || (text.trim().is_empty() && !text.contains('\n')) {
+            continue;
+        }
+        if !result.is_empty() && !result.ends_with('\n') {
+            result.push('\n');
+        }
+        result.push_str(&text);
+    }
+    result
 }
 
 fn dispatch_clear_handlers(handlers: Vec<ClearHandler>, cx: &mut App) {
@@ -3745,6 +3750,25 @@ mod tests {
 
         assert_eq!(states.ranges(), &[None]);
         assert!(states.is_active());
+    }
+
+    #[gpui::test]
+    fn copying_across_code_rows_preserves_line_breaks_and_indentation(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let items = ["fn open() {\n", "    start();\n", "\n", "    stop();", "}"]
+                .into_iter()
+                .enumerate()
+                .map(|(index, text)| CopyItem {
+                    document_order: index as u64,
+                    callback: None,
+                    fallback: text.into(),
+                })
+                .collect();
+            assert_eq!(
+                resolve_copy_items(items, cx),
+                "fn open() {\n    start();\n\n    stop();\n}"
+            );
+        });
     }
 
     #[gpui::test]
