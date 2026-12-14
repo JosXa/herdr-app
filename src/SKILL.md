@@ -108,8 +108,9 @@ those files or the generated guide. The app rewrites them on start.
 - Set `terminal_context_menu: false` in `settings.json` to pass all right-clicks
   to panes, including Shift+right-click. See the installed guide for mouse tracking.
 - Set `file_link_command` to an argv to open clicked file links with your own
-  program (it gets the path, then the line); `file_link_plain_click: true`
-  extends it to plain clicks on program hyperlinks.
+  program (it gets the path, then the line). Use `HERDR_TERMINAL` to resolve
+  `file:///` paths that exist only on a remote host. Set
+  `file_link_plain_click: true` to include plain clicks on program hyperlinks.
 - Set `new_spaces: "top"` to put new spaces first among their machine's spaces
   instead of last; commands with an explicit `index` keep it.
 - Mods live in `mods/<name>/` with `main.js` and optional `mod.json`.

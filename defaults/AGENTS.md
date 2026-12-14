@@ -806,8 +806,10 @@ What's about the user, never a look:
   Ctrl+click elsewhere) instead of the system handler, such as
   `["~/.local/bin/open-in-split"]`. Herdr appends the file's path, then its line
   when the link names one (`src/main.rs:42`, `file:///x.md#L42`); `HERDR_PANE`
-  and `HERDR_TERMINAL` name the clicked pane. `file://` links of this machine
-  count as files. Folders and missing files still go to the system.
+  and `HERDR_TERMINAL` identify the source pane and terminal. The command also
+  receives absolute `file:///` and `file://localhost/` paths missing on the
+  desktop so it can open them on the terminal's host. Bare paths must exist
+  locally. Folders and URLs naming other hosts use the system handler.
 - `file_link_plain_click`: `true` also opens a program's own file hyperlinks
   (OSC 8, such as markdown links in agent TUIs) on a plain click with
   `file_link_command` (default `false`). Dragging from the link still selects

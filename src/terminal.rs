@@ -904,10 +904,15 @@ impl TerminalView {
     /// Opens a link: files with the `file_link_command` setting when it is set.
     fn open_link(&self, target: LinkTarget, cx: &mut Context<Self>) {
         match target {
-            LinkTarget::External(links::Target::File(path, line)) if crate::settings::get().file_link_command.is_some() && path.is_file() => {
-                cx.emit(TerminalEvent::OpenFile(path, line))
+            LinkTarget::External(target) => {
+                if crate::settings::get().file_link_command.is_some()
+                    && let Some((path, line)) = target.command_file()
+                {
+                    cx.emit(TerminalEvent::OpenFile(path, line));
+                } else {
+                    links::open(&target);
+                }
             }
-            LinkTarget::External(target) => links::open(&target),
             LinkTarget::Terminal(address) => cx.emit(TerminalEvent::Peek(address)),
         }
     }
@@ -920,7 +925,7 @@ impl TerminalView {
             return None;
         }
         match self.link_at(ev.position)? {
-            (LinkTarget::External(links::Target::File(path, line)), _, true) if path.is_file() => Some((path, line)),
+            (LinkTarget::External(target), _, true) => target.command_file(),
             _ => None,
         }
     }

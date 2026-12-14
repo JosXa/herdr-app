@@ -73,6 +73,19 @@ pub enum Target {
     File(PathBuf, Option<u32>),
 }
 
+impl Target {
+    pub fn command_file(&self) -> Option<(PathBuf, Option<u32>)> {
+        match self {
+            Self::File(path, line) => path.is_file().then(|| (path.clone(), *line)),
+            Self::Url(url) => {
+                let (path, fragment) = file_url(url)?;
+                let (path, line) = split_line(&path);
+                Path::new(path).is_absolute().then(|| (PathBuf::from(path), line.or(fragment)))
+            }
+        }
+    }
+}
+
 /// What a link opens. File paths count only when they exist here; relative
 /// ones need the terminal's folder. `file://` URLs of this machine are files.
 pub fn resolve(link: &str, cwd: Option<&Path>) -> Option<Target> {
@@ -109,7 +122,12 @@ pub fn resolve(link: &str, cwd: Option<&Path>) -> Option<Target> {
         return Some(Target::File(full, None));
     }
     // The period ending a sentence, or `:42` / `:42:7` naming a place in the file.
-    let mut bare = full.to_str()?.strip_suffix('.').unwrap_or(full.to_str()?);
+    let path = full.to_str()?;
+    let (bare, line) = split_line(path.strip_suffix('.').unwrap_or(path));
+    Path::new(bare).exists().then(|| Target::File(PathBuf::from(bare), line))
+}
+
+fn split_line(mut bare: &str) -> (&str, Option<u32>) {
     let mut line = None;
     for _ in 0..2 {
         match bare.rsplit_once(':') {
@@ -120,7 +138,7 @@ pub fn resolve(link: &str, cwd: Option<&Path>) -> Option<Target> {
             _ => break,
         }
     }
-    Path::new(bare).exists().then(|| Target::File(PathBuf::from(bare), line))
+    (bare, line)
 }
 
 /// The path and `#L42` line of a `file:` URL on this machine.
@@ -444,6 +462,24 @@ mod tests {
             assert_eq!(resolve("src/main.rs.", Some(&dir)), Some(Target::File(dotted, None)));
         }
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn file_command_can_open_a_path_only_the_terminal_host_has() {
+        let missing = std::env::temp_dir().join(format!("herdr-remote-{}", std::process::id()));
+        let file = missing.join("access proposal.md");
+        let url = format!("file://{}/access%20proposal.md", missing.display());
+        for suffix in ["#L12-L20", ":12:3"] {
+            let link = format!("{url}{suffix}");
+            let target = resolve(&link, None).unwrap();
+            assert_eq!(target, Target::Url(link));
+            assert_eq!(target.command_file(), Some((file.clone(), Some(12))));
+        }
+        assert_eq!(resolve(file.to_str().unwrap(), None), None);
+        for url in ["file://other/etc/hosts", "file:relative.md", "https://example.com/doc.md", "file:///"] {
+            assert_eq!(resolve(url, None).unwrap().command_file(), None, "{url}");
+        }
     }
 
     #[cfg(unix)]
