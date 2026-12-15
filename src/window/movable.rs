@@ -235,9 +235,11 @@ impl AppWindow {
             }))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                     cx.stop_propagation();
-                    this.window_press(&press, ev.position, cx);
+                    if !gpui_base::TextSelection::is_selectable_at(ev.position, window, cx) {
+                        this.window_press(&press, ev.position, cx);
+                    }
                 }),
             );
         let grips = if o.resizable { self.resize_grips(&o.id, cx) } else { Vec::new() };

@@ -1108,7 +1108,9 @@ All of it is in `herdr.d.ts`. In short:
   `notify({ title, body, level, icon, timeout })` posts a notification, drawn by the `toast` mod.
 - Windows (`kind: "window"`): stay open until closed, over the layout and
   under dialogs; a press the mod doesn't stop drags it (stop it on your
-  controls, like a title bar's buttons), it stays where dropped, and the one
+  controls, like a title bar's buttons), a press on selectable text
+  (`TextView` with `selectable(true)`) selects it instead, even inside an
+  element that stops presses, it stays where dropped, and the one
   pressed last is on top. Sized by content unless `width`/`height`; at `at`
   or centered. `key: "name"` remembers its spot (opening that key again
   replaces it); `keep: true` with a key reopens it on the next start. A
