@@ -102,7 +102,7 @@ Move a tab to a position (1 = first), or append it to a space on the same machin
 
 ## `space.from`
 
-Make a space from a pane (in a tab of its own) or a whole tab, keeping their processes, at a position (1 = first; default: after the source space). The source space must keep a pane.
+Make a space from a pane (in a tab of its own) or a whole tab, keeping their processes, at a position (1 = first; default: after the source space, or first with new_spaces top). The source space must keep a pane.
 
 | Argument | Required |
 |---|---|
@@ -217,6 +217,14 @@ No arguments.
 Show the previous space.
 
 No arguments.
+
+## `space.groups`
+
+Group spaces, e.g. by sidebar folder ({space id: group name}; replaces the last call). Closing the shown space goes back to the pane focused most recently, preferring one in the closed space's group.
+
+| Argument | Required |
+|---|---|
+| `groups` | yes |
 
 ## `tab.select`
 
