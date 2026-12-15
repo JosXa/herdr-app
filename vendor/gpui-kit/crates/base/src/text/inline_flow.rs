@@ -966,7 +966,7 @@ fn layout_measured_flow(
                                 code_background(
                                     &shaped_line,
                                     &subtext,
-                                    end == line_range.end,
+                                    item_start + end == line_range.end,
                                     &mut highlights,
                                 )
                             })
@@ -2008,13 +2008,21 @@ mod tests {
             font_size_scale: Some(0.875),
             ..Default::default()
         };
-        let items = vec![MeasureItem::Text {
-            text: "x aaaa bbbb cccc".into(),
-            links: vec![],
-            highlights: vec![(2..16, code.clone())],
-        }];
+        let items = vec![
+            MeasureItem::Image {
+                source: SharedUri::from("https://example.com/icon.png").into(),
+                width: None,
+                height: None,
+            },
+            MeasureItem::Text {
+                text: "x aaaa bbbb cccc".into(),
+                links: vec![],
+                highlights: vec![(2..16, code.clone())],
+            },
+        ];
+        let image_sizes = [Some(size(px(10.), px(10.))), None];
         window.update(|_, window, cx| {
-            let layout = layout_flow(&items, &[None], &style, Some(px(120.)), window, cx);
+            let layout = layout_flow(&items, &image_sizes, &style, Some(px(120.)), window, cx);
             let backgrounds = layout
                 .fragments
                 .iter()
