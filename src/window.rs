@@ -5681,6 +5681,8 @@ mod tests {
         let requests = crate::mods::install_policy();
         crate::mods::set_shared("layout".into(), json!("test"));
         crate::mods::set_shared("frame.welcomed".into(), json!("test"));
+        let notes = json!({ "last_run": env!("CARGO_PKG_VERSION") });
+        std::fs::write(home.join("update-notes.json"), notes.to_string()).unwrap();
         let (view, cx) = cx.add_window_view(|window, cx| super::AppWindow::new(crate::hc::offline(), requests, window, cx));
         assert_eq!(view.update(cx, |this, _| this.layout_name.clone()), "test");
         (view, cx)
