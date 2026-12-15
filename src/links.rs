@@ -368,7 +368,7 @@ mod tests {
 
     #[test]
     fn query_links_keep_their_full_target() {
-        for url in ["https://example.com/?a=1&b=2", "https://localhost:17480/login?t=abc%3D%3D", "file:///C:/Windows/System32/winver.exe"] {
+        for url in ["https://example.com/?a=1&b=2", "https://localhost:17480/login?t=abc%3D%3D", "file://server/share/x.md?a=1&b=2"] {
             let text = format!("Dashboard: {url}");
             let range = find(&text, text.find(url).unwrap()).unwrap();
             assert_eq!(&text[range.clone()], url);
@@ -482,20 +482,22 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     #[test]
     fn file_urls_of_this_machine_are_files() {
         let dir = std::env::temp_dir().join(format!("herdr-file-urls-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("ADR one.md");
         std::fs::write(&file, "").unwrap();
-        let url = format!("file://{}", file.to_str().unwrap().replace(' ', "%20"));
+        let path = dir.to_str().unwrap().replace('\\', "/").replace(' ', "%20");
+        let base = format!("/{}", path.trim_start_matches('/'));
+        let url = format!("file://{base}/ADR%20one.md");
+        assert_eq!(first(&url), Some(url.as_str()));
         assert_eq!(resolve(&url, None), Some(Target::File(file.clone(), None)));
         assert_eq!(resolve(&format!("{url}#L12"), None), Some(Target::File(file.clone(), Some(12))));
         assert_eq!(resolve(&format!("{url}#L12-L20"), None), Some(Target::File(file.clone(), Some(12))));
-        assert_eq!(resolve(&format!("FILE://localhost{}", file.to_str().unwrap().replace(' ', "%20")), None), Some(Target::File(file.clone(), None)));
+        assert_eq!(resolve(&format!("FILE://localhost{base}/ADR%20one.md"), None), Some(Target::File(file.clone(), None)));
         assert_eq!(resolve(&format!("file:{}", file.to_str().unwrap()), Some(Path::new("/elsewhere"))), Some(Target::File(file, None)));
-        let gone = format!("file://{}/gone.md", dir.to_str().unwrap());
+        let gone = format!("file://{base}/gone.md");
         assert_eq!(resolve(&gone, None), Some(Target::Url(gone.clone())));
         assert_eq!(resolve("file://server/share/x.md", None), Some(Target::Url("file://server/share/x.md".into())));
         std::fs::remove_dir_all(dir).unwrap();
