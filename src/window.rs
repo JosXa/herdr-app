@@ -13,6 +13,7 @@ mod pane_sidebar;
 mod focus_history;
 mod wheel_tilt;
 mod titlebar;
+mod wallpaper;
 
 use crate::layout::{Axis, Background as Paint, Content, Fit, HeaderContent, Kind, Line, Node, PaneFrame, Size as Span};
 use crate::model::{self, Tab, Model};
@@ -371,6 +372,7 @@ pub struct AppWindow {
     core: Arc<Core>,
     runtime: Option<Rc<ShellRuntime>>,
     chrome: Node,
+    wallpaper: Option<Entity<wallpaper::Wallpaper>>,
     /// Which layout `chrome` is (`layouts/<name>.json`).
     layout_name: String,
     /// The agent an `{ "agent": "focused" }` block shows (by address); any core
@@ -505,6 +507,7 @@ impl AppWindow {
             core,
             runtime,
             chrome: default_layout("main"),
+            wallpaper: None,
             layout_name: "main".into(),
             agent: None,
             agent_focused: None,
@@ -888,6 +891,7 @@ impl AppWindow {
 
     /// Runs with the shown layout's look (its root node) at the person's zoom.
     fn apply_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        wallpaper::sync(&mut self.wallpaper, self.chrome.background.as_ref(), window, cx);
         // A layout's fonts arrive with its mod: added since the start, they load now.
         if settings::load_home_fonts(cx) {
             mods::note_fonts(cx);
@@ -3300,6 +3304,8 @@ impl AppWindow {
             }
             "layout.refresh_background" => {
                 refresh_background(self.chrome.background.as_ref(), window, cx);
+                self.wallpaper = None;
+                wallpaper::sync(&mut self.wallpaper, self.chrome.background.as_ref(), window, cx);
                 cx.notify();
                 return;
             }
@@ -4259,6 +4265,9 @@ impl AppWindow {
             }
         }, |_, _, _, _| {}).absolute().size_full());
         el = apply_look(el, n, focused.contains(&n.id));
+        if std::ptr::eq(n, &self.chrome) && let Some(video) = &self.wallpaper {
+            el = el.child(video.clone());
+        }
         if n.window_drag {
             el = self.window_drag(el, cx);
         }
@@ -5110,7 +5119,7 @@ fn paint(el: Div, bg: &Paint) -> Div {
                 Fit::Cover => ObjectFit::Cover,
                 Fit::Contain => ObjectFit::Contain,
             };
-            el.child(img(mods::app_dir().join(image)).absolute().top_0().left_0().size_full().object_fit(fit))
+            el.child(img(wallpaper::poster(image)).absolute().top_0().left_0().size_full().object_fit(fit))
         }
     }
 }
@@ -5279,7 +5288,7 @@ fn invalidate_image(resource: &gpui::Resource, window: &mut Window, cx: &mut gpu
 
 fn refresh_background(background: Option<&Paint>, window: &mut Window, cx: &mut gpui::App) {
     if let Some(Paint::Image { image, .. }) = background {
-        invalidate_image(&gpui::Resource::Path(mods::app_dir().join(image).into()), window, cx);
+        invalidate_image(&gpui::Resource::Path(wallpaper::poster(image).into()), window, cx);
     }
 }
 
