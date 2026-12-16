@@ -2105,7 +2105,7 @@ fn honours_input(component: &Component) -> bool {
 
 /// The accessibility semantics GPUI reads off the element itself.
 fn with_aria<E: StatefulInteractiveElement>(element: E, behavior: &Behavior) -> E {
-    let mut element = element;
+    let mut element = element.aria_disabled(behavior.disabled);
     if let Some(role) = behavior.role {
         element = element.role(role);
     }
@@ -3739,6 +3739,7 @@ mod motion_identity_tests {
             &[Bridged::Str("list_box_option".to_owned())],
         );
         apply_behavior(&mut behavior, "aria_selected", &[Bridged::Bool(true)]);
+        apply_behavior(&mut behavior, "disabled", &[Bridged::Bool(true)]);
         apply_behavior(&mut behavior, "aria_active_descendant", &[]);
 
         let element = with_aria(div().id("option"), &behavior);
@@ -3747,6 +3748,7 @@ mod motion_identity_tests {
         let mut node = gpui::accesskit::Node::new(gpui::Role::Unknown);
         element.write_a11y_info(&mut node);
         assert_eq!(node.is_selected(), Some(true));
+        assert!(node.is_disabled());
     }
 
     /// A tracked handle carries the tab order, because the element stops
