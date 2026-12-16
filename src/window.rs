@@ -891,7 +891,7 @@ impl AppWindow {
 
     /// Runs with the shown layout's look (its root node) at the person's zoom.
     fn apply_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        wallpaper::sync(&mut self.wallpaper, self.chrome.background.as_ref(), window, cx);
+        wallpaper::sync(&mut self.wallpaper, self.chrome.background.as_ref(), false, window, cx);
         // A layout's fonts arrive with its mod: added since the start, they load now.
         if settings::load_home_fonts(cx) {
             mods::note_fonts(cx);
@@ -3304,8 +3304,7 @@ impl AppWindow {
             }
             "layout.refresh_background" => {
                 refresh_background(self.chrome.background.as_ref(), window, cx);
-                self.wallpaper = None;
-                wallpaper::sync(&mut self.wallpaper, self.chrome.background.as_ref(), window, cx);
+                wallpaper::sync(&mut self.wallpaper, self.chrome.background.as_ref(), true, window, cx);
                 cx.notify();
                 return;
             }
@@ -4264,10 +4263,8 @@ impl AppWindow {
                 let _ = entity.update(cx, |_, cx| cx.notify());
             }
         }, |_, _, _, _| {}).absolute().size_full());
-        el = apply_look(el, n, focused.contains(&n.id));
-        if std::ptr::eq(n, &self.chrome) && let Some(video) = &self.wallpaper {
-            el = el.child(video.clone());
-        }
+        let video = self.wallpaper.as_ref().filter(|_| std::ptr::eq(n, &self.chrome));
+        el = apply_look(el, n, focused.contains(&n.id), video);
         if n.window_drag {
             el = self.window_drag(el, cx);
         }
@@ -5087,10 +5084,12 @@ fn program_of(report: &Value, argv: Option<&Value>) -> Value {
     crate::programs::of(app, &argv)
 }
 
-fn apply_look(el: Div, n: &Node, focused: bool) -> Div {
+fn apply_look(el: Div, n: &Node, focused: bool, video: Option<&Entity<wallpaper::Wallpaper>>) -> Div {
     let mut el = el;
     let focus = n.focus.as_ref().filter(|_| focused);
-    if let Some(bg) = focus.and_then(|f| f.background.as_ref()) {
+    if let Some(video) = video {
+        el = el.child(video.clone());
+    } else if let Some(bg) = focus.and_then(|f| f.background.as_ref()) {
         el = el.bg(c(bg));
     } else if let Some(bg) = &n.background {
         el = paint(el, bg);

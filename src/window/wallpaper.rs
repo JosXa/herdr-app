@@ -18,6 +18,7 @@ pub(super) fn poster(image: &str) -> PathBuf {
 pub(super) fn sync(
     slot: &mut Option<Entity<Wallpaper>>,
     background: Option<&Paint>,
+    refresh: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -27,24 +28,29 @@ pub(super) fn sync(
         *slot = None;
         return;
     };
-    if slot
-        .as_ref()
-        .is_some_and(|v| v.read(cx).image == *image && v.read(cx).fit == *fit)
+    let path = mods::app_dir().join(image);
+    if cx.reduce_motion() || !path.is_file() {
+        *slot = None;
+        return;
+    }
+    if !refresh
+        && slot
+            .as_ref()
+            .is_some_and(|v| v.read(cx).image == *image && v.read(cx).fit == *fit)
     {
         return;
     }
-    let path = mods::app_dir().join(image);
-    *slot = None;
-    if cx.reduce_motion() || !path.is_file() {
-        return;
-    }
-    *slot = Some(cx.new(|cx| Wallpaper::new(image.clone(), *fit, path, window, cx)));
+    let previous = slot
+        .take()
+        .and_then(|old| old.update(cx, |old, _| old.frame.take()));
+    *slot = Some(cx.new(|cx| Wallpaper::new(image.clone(), *fit, path, previous, window, cx)));
 }
 
 pub(super) struct Wallpaper {
     image: String,
     fit: Fit,
     frame: Option<Arc<RenderImage>>,
+    failed: bool,
     _playback: Task<()>,
 }
 
@@ -53,6 +59,7 @@ impl Wallpaper {
         image: String,
         fit: Fit,
         path: PathBuf,
+        previous: Option<Arc<RenderImage>>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -91,11 +98,19 @@ impl Wallpaper {
                     .timer(next.saturating_duration_since(Instant::now()))
                     .await;
             }
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Some(old) = this.frame.take() {
+                    let _ = window.drop_image(old);
+                }
+                this.failed = true;
+                cx.notify();
+            });
         });
         Self {
             image,
             fit,
-            frame: None,
+            frame: previous,
+            failed: false,
             _playback: playback,
         }
     }
@@ -109,16 +124,19 @@ impl Render for Wallpaper {
             .left_0()
             .size_full()
             .overflow_hidden();
-        let Some(frame) = &self.frame else {
-            return layer;
-        };
         let fit = match self.fit {
             Fit::Cover => ObjectFit::Cover,
             Fit::Contain => ObjectFit::Contain,
         };
-        layer
-            .bg(black())
-            .child(img(frame.clone()).size_full().object_fit(fit).opacity(0.39))
+        if let Some(frame) = &self.frame {
+            layer
+                .bg(black())
+                .child(img(frame.clone()).size_full().object_fit(fit).opacity(0.39))
+        } else if self.failed {
+            layer.child(img(poster(&self.image)).size_full().object_fit(fit))
+        } else {
+            layer
+        }
     }
 }
 

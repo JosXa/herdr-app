@@ -122,7 +122,7 @@ those files or the generated guide. The app rewrites them on start.
   Discover required arguments with `herdr-app commands`.
 - Saving reloads config; errors appear in `status` and retain the previous version.
   For root-image or looping MP4 changes, run `herdr-app do layout.refresh_background`.
-  A root MP4 uses the matching JPEG as its fallback.
+  MP4 rotation holds the previous frame until playback starts. Reduced motion and unavailable video use the matching JPEG.
 - Make only the requested change. Don't touch unrelated mods or settings.
 - Use theme colors. Do not retain a mod's `cx` across callbacks; each
   callback receives its own. Native animations, not redraw timers, keep
