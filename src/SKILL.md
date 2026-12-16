@@ -108,8 +108,9 @@ those files or the generated guide. The app rewrites them on start.
 - Set `terminal_context_menu: false` in `settings.json` to pass all right-clicks
   to panes, including Shift+right-click. See the installed guide for mouse tracking.
 - Set `file_link_command` to an argv to open clicked file links with your own
-  program (it gets the path, then the line); `file_link_plain_click: true`
-  extends it to plain clicks on program hyperlinks.
+  program (it gets the path, then the line). Use `HERDR_TERMINAL` to resolve
+  `file:///` paths that exist only on a remote host. Set
+  `file_link_plain_click: true` to include plain clicks on program hyperlinks.
 - Set `new_spaces: "top"` to put new spaces first among their machine's spaces
   instead of last; commands with an explicit `index` keep it.
 - Mods live in `mods/<name>/` with `main.js` and optional `mod.json`.
@@ -120,7 +121,8 @@ those files or the generated guide. The app rewrites them on start.
   Shipped layouts likewise use `layout.clone` for a personal copy.
   Discover required arguments with `herdr-app commands`.
 - Saving reloads config; errors appear in `status` and retain the previous version.
-  For root-image file changes, run `herdr-app do layout.refresh_background`.
+  For root-image or looping MP4 changes, run `herdr-app do layout.refresh_background`.
+  A root MP4 uses the matching JPEG as its fallback.
 - Make only the requested change. Don't touch unrelated mods or settings.
 - Use theme colors. Do not retain a mod's `cx` across callbacks; each
   callback receives its own. Native animations, not redraw timers, keep

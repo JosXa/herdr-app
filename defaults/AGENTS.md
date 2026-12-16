@@ -667,7 +667,9 @@ The main ones:
   programs such as yazi; partial images and scrolling follow the placeholder cells.
 - Agents: `agent.next`, `agent.prev`, `agent.focus {terminal}`.
 - Layout: `layout.switch {name?}`, `layout.toggle {id}`, `layout.show {id}`, `layout.hide {id}`,
-  `layout.refresh_background` reloads the configured root image after its file changes, preserving layout and focus;
+  `layout.refresh_background` reloads the configured root image after its file changes, preserving layout and focus.
+  A root image ending in `.mp4` loops silently at 12 fps with 39% brightness via ffmpeg and ffprobe.
+  Supply a dimmed `.jpg` beside it with the same stem for startup, reduced motion and unavailable video.
   `layout.resize {id, px | weight}`, `layout.select {stack, child}`, `layout.set {layout}`
   (personal tree edits; on shipped layouts only click/look fields change),
   `layout.reset {name?}` (reset a shipped layout and its clicks),
@@ -806,8 +808,10 @@ What's about the user, never a look:
   Ctrl+click elsewhere) instead of the system handler, such as
   `["~/.local/bin/open-in-split"]`. Herdr appends the file's path, then its line
   when the link names one (`src/main.rs:42`, `file:///x.md#L42`); `HERDR_PANE`
-  and `HERDR_TERMINAL` name the clicked pane. `file://` links of this machine
-  count as files. Folders and missing files still go to the system.
+  and `HERDR_TERMINAL` identify the source pane and terminal. The command also
+  receives absolute `file:///` and `file://localhost/` paths missing on the
+  desktop so it can open them on the terminal's host. Bare paths must exist
+  locally. Folders and URLs naming other hosts use the system handler.
 - `file_link_plain_click`: `true` also opens a program's own file hyperlinks
   (OSC 8, such as markdown links in agent TUIs) on a plain click with
   `file_link_command` (default `false`). Dragging from the link still selects
@@ -1106,7 +1110,9 @@ All of it is in `herdr.d.ts`. In short:
   `notify({ title, body, level, icon, timeout })` posts a notification, drawn by the `toast` mod.
 - Windows (`kind: "window"`): stay open until closed, over the layout and
   under dialogs; a press the mod doesn't stop drags it (stop it on your
-  controls, like a title bar's buttons), it stays where dropped, and the one
+  controls, like a title bar's buttons), a press on selectable text
+  (`TextView` with `selectable(true)`) selects it instead, even inside an
+  element that stops presses, it stays where dropped, and the one
   pressed last is on top. Sized by content unless `width`/`height`; at `at`
   or centered. `key: "name"` remembers its spot (opening that key again
   replaces it); `keep: true` with a key reopens it on the next start. A

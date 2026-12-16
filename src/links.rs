@@ -73,6 +73,19 @@ pub enum Target {
     File(PathBuf, Option<u32>),
 }
 
+impl Target {
+    pub fn command_file(&self) -> Option<(PathBuf, Option<u32>)> {
+        match self {
+            Self::File(path, line) => path.is_file().then(|| (path.clone(), *line)),
+            Self::Url(url) => {
+                let (path, fragment) = file_url(url)?;
+                let (path, line) = split_line(&path);
+                Path::new(path).is_absolute().then(|| (PathBuf::from(path), line.or(fragment)))
+            }
+        }
+    }
+}
+
 /// What a link opens. File paths count only when they exist here; relative
 /// ones need the terminal's folder. `file://` URLs of this machine are files.
 pub fn resolve(link: &str, cwd: Option<&Path>) -> Option<Target> {
@@ -109,7 +122,12 @@ pub fn resolve(link: &str, cwd: Option<&Path>) -> Option<Target> {
         return Some(Target::File(full, None));
     }
     // The period ending a sentence, or `:42` / `:42:7` naming a place in the file.
-    let mut bare = full.to_str()?.strip_suffix('.').unwrap_or(full.to_str()?);
+    let path = full.to_str()?;
+    let (bare, line) = split_line(path.strip_suffix('.').unwrap_or(path));
+    Path::new(bare).exists().then(|| Target::File(PathBuf::from(bare), line))
+}
+
+fn split_line(mut bare: &str) -> (&str, Option<u32>) {
     let mut line = None;
     for _ in 0..2 {
         match bare.rsplit_once(':') {
@@ -120,7 +138,7 @@ pub fn resolve(link: &str, cwd: Option<&Path>) -> Option<Target> {
             _ => break,
         }
     }
-    Path::new(bare).exists().then(|| Target::File(PathBuf::from(bare), line))
+    (bare, line)
 }
 
 /// The path and `#L42` line of a `file:` URL on this machine.
@@ -350,7 +368,7 @@ mod tests {
 
     #[test]
     fn query_links_keep_their_full_target() {
-        for url in ["https://example.com/?a=1&b=2", "https://localhost:17480/login?t=abc%3D%3D", "file:///C:/Windows/System32/winver.exe"] {
+        for url in ["https://example.com/?a=1&b=2", "https://localhost:17480/login?t=abc%3D%3D", "file://server/share/x.md?a=1&b=2"] {
             let text = format!("Dashboard: {url}");
             let range = find(&text, text.find(url).unwrap()).unwrap();
             assert_eq!(&text[range.clone()], url);
@@ -448,18 +466,38 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn file_command_can_open_a_path_only_the_terminal_host_has() {
+        let missing = std::env::temp_dir().join(format!("herdr-remote-{}", std::process::id()));
+        let file = missing.join("access proposal.md");
+        let url = format!("file://{}/access%20proposal.md", missing.display());
+        for suffix in ["#L12-L20", ":12:3"] {
+            let link = format!("{url}{suffix}");
+            let target = resolve(&link, None).unwrap();
+            assert_eq!(target, Target::Url(link));
+            assert_eq!(target.command_file(), Some((file.clone(), Some(12))));
+        }
+        assert_eq!(resolve(file.to_str().unwrap(), None), None);
+        for url in ["file://other/etc/hosts", "file:relative.md", "https://example.com/doc.md", "file:///"] {
+            assert_eq!(resolve(url, None).unwrap().command_file(), None, "{url}");
+        }
+    }
+
+    #[test]
     fn file_urls_of_this_machine_are_files() {
         let dir = std::env::temp_dir().join(format!("herdr-file-urls-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("ADR one.md");
         std::fs::write(&file, "").unwrap();
-        let url = format!("file://{}", file.to_str().unwrap().replace(' ', "%20"));
+        let path = dir.to_str().unwrap().replace('\\', "/").replace(' ', "%20");
+        let base = format!("/{}", path.trim_start_matches('/'));
+        let url = format!("file://{base}/ADR%20one.md");
+        assert_eq!(first(&url), Some(url.as_str()));
         assert_eq!(resolve(&url, None), Some(Target::File(file.clone(), None)));
         assert_eq!(resolve(&format!("{url}#L12"), None), Some(Target::File(file.clone(), Some(12))));
         assert_eq!(resolve(&format!("{url}#L12-L20"), None), Some(Target::File(file.clone(), Some(12))));
-        assert_eq!(resolve(&format!("FILE://localhost{}", file.to_str().unwrap().replace(' ', "%20")), None), Some(Target::File(file.clone(), None)));
+        assert_eq!(resolve(&format!("FILE://localhost{base}/ADR%20one.md"), None), Some(Target::File(file.clone(), None)));
         assert_eq!(resolve(&format!("file:{}", file.to_str().unwrap()), Some(Path::new("/elsewhere"))), Some(Target::File(file, None)));
-        let gone = format!("file://{}/gone.md", dir.to_str().unwrap());
+        let gone = format!("file://{base}/gone.md");
         assert_eq!(resolve(&gone, None), Some(Target::Url(gone.clone())));
         assert_eq!(resolve("file://server/share/x.md", None), Some(Target::Url("file://server/share/x.md".into())));
         std::fs::remove_dir_all(dir).unwrap();

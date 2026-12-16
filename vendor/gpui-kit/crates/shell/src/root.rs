@@ -869,7 +869,6 @@ impl Render for ShellRoot {
             // and a floating view's rounded corners must show what's under it.
             .text_color(colors.foreground)
             // Painted back to front; see the stacking order on `ShellRoot`.
-            .child(TextSelectionLayer)
             .child(if self.fit_content {
                 self.content.clone().into_any_element()
             } else {
@@ -878,6 +877,7 @@ impl Render for ShellRoot {
                     .cached(StyleRefinement::default().size_full())
                     .into_any_element()
             })
+            .child(TextSelectionLayer)
             // HERDR: its view's spinners, so a step doesn't rebuild the view.
             .child({
                 crate::materialize::show_spins_of(self.content.entity_id());
