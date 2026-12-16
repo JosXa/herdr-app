@@ -669,6 +669,7 @@ The main ones:
 - Layout: `layout.switch {name?}`, `layout.toggle {id}`, `layout.show {id}`, `layout.hide {id}`,
   `layout.refresh_background` reloads the configured root image after its file changes, preserving layout and focus.
   A root image ending in `.mp4` loops silently at 12 fps with 39% brightness via ffmpeg and ffprobe.
+  Linux prefers a matching `.scene.json` with `.base.jpg`, `.plants.png`, `.motion.png` and `.light.png` for live GPU animation. Reduced motion uses the preview.
   Refresh holds the previous frame until the replacement loads. An optional full-brightness `<stem>.first.jpg` beside the resolved clip displays during decoder startup or reduced motion. A dimmed `.jpg` beside the configured path serves as a fallback.
   `layout.resize {id, px | weight}`, `layout.select {stack, child}`, `layout.set {layout}`
   (personal tree edits; on shipped layouts only click/look fields change),

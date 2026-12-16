@@ -5271,6 +5271,28 @@ impl Window {
         });
     }
 
+    #[cfg(target_os = "linux")]
+    #[allow(missing_docs)]
+    pub fn paint_wallpaper(&mut self, bounds: Bounds<Pixels>, wallpaper: Arc<crate::WallpaperScene>) {
+        self.invalidator.debug_assert_paint();
+        let bounds = self.snap_bounds(bounds);
+        let content_mask = self.snapped_content_mask();
+        self.next_frame.scene.insert_primitive(crate::PaintSurface {
+            order: 0,
+            bounds,
+            content_mask,
+            wallpaper,
+        });
+    }
+
+    #[cfg(target_os = "linux")]
+    #[allow(missing_docs)]
+    pub fn request_wallpaper_frame(&self) {
+        self.needs_present.set(true);
+        self.platform_window.schedule_frame();
+        self.invalidator.wake_platform();
+    }
+
     /// Removes an image from the sprite atlas.
     pub fn drop_image(&mut self, data: Arc<RenderImage>) -> Result<()> {
         for frame_index in 0..data.frame_count() {

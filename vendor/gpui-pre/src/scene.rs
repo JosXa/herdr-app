@@ -763,6 +763,15 @@ impl From<PolychromeSprite> for Primitive {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+#[allow(missing_docs)]
+pub struct WallpaperScene {
+    pub layers: [image::RgbaImage; 4],
+    pub particles: Vec<[f32; 4]>,
+    pub started: std::time::Instant,
+}
+
 #[derive(Clone, Debug)]
 #[allow(missing_docs)]
 pub struct PaintSurface {
@@ -771,6 +780,8 @@ pub struct PaintSurface {
     pub content_mask: ContentMask<ScaledPixels>,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     pub image_buffer: core_video::pixel_buffer::CVPixelBuffer,
+    #[cfg(target_os = "linux")]
+    pub wallpaper: std::sync::Arc<WallpaperScene>,
 }
 
 impl From<PaintSurface> for Primitive {

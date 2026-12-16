@@ -3,6 +3,8 @@ mod cosmic_text_system;
 mod wgpu_atlas;
 mod wgpu_context;
 mod wgpu_renderer;
+#[cfg(target_os = "linux")]
+mod wallpaper;
 
 pub use cosmic_text_system::*;
 pub use wgpu;

@@ -49,11 +49,42 @@ pub(super) fn sync(
         Some(cx.new(|cx| Wallpaper::new(image.clone(), *fit, path, previous, still, window, cx)));
 }
 
+#[derive(Clone)]
+enum Frame {
+    Video(Arc<RenderImage>),
+    #[cfg(target_os = "linux")]
+    Shader(Arc<WallpaperScene>),
+}
+
+#[cfg(target_os = "linux")]
+fn load_scene(path: &Path) -> anyhow::Result<Frame> {
+    let particles: Vec<[f32; 4]> =
+        serde_json::from_slice(&std::fs::read(path.with_extension("scene.json"))?)?;
+    anyhow::ensure!(particles.len() <= 64);
+    let load = |name| image::open(path.with_extension(name)).map(|image| image.into_rgba8());
+    let layers = [
+        load("base.jpg")?,
+        load("motion.png")?,
+        load("light.png")?,
+        load("plants.png")?,
+    ];
+    anyhow::ensure!(
+        layers
+            .iter()
+            .all(|l| l.dimensions() == layers[0].dimensions())
+    );
+    Ok(Frame::Shader(Arc::new(WallpaperScene {
+        layers,
+        particles,
+        started: Instant::now(),
+    })))
+}
+
 pub(super) struct Wallpaper {
     image: String,
     fit: Fit,
-    frame: Option<Arc<RenderImage>>,
-    retiring: Option<Arc<RenderImage>>,
+    frame: Option<Frame>,
+    retiring: Option<Frame>,
     failed: bool,
     still: bool,
     _playback: Task<()>,
@@ -64,7 +95,7 @@ impl Wallpaper {
         image: String,
         fit: Fit,
         path: PathBuf,
-        previous: Option<Arc<RenderImage>>,
+        previous: Option<Frame>,
         still: bool,
         window: &Window,
         cx: &mut Context<Self>,
@@ -76,8 +107,21 @@ impl Wallpaper {
                 for pixel in pixels.pixels_mut() {
                     pixel.0.swap(0, 2);
                 }
-                if send.send_blocking(render_frame(pixels)).is_err() {
+                if send
+                    .send_blocking(Frame::Video(render_frame(pixels)))
+                    .is_err()
+                {
                     return;
+                }
+            }
+            #[cfg(target_os = "linux")]
+            if !still && path.with_extension("scene.json").is_file() {
+                match load_scene(&path) {
+                    Ok(scene) => {
+                        let _ = send.send_blocking(scene);
+                        return;
+                    }
+                    Err(error) => eprintln!("{}: {error}", path.display()),
                 }
             }
             if !still && let Err(error) = decode(&path, send) {
@@ -86,7 +130,9 @@ impl Wallpaper {
         });
         cx.on_release(|this, cx| {
             for frame in this.frame.take().into_iter().chain(this.retiring.take()) {
-                cx.drop_image(frame, None);
+                if let Frame::Video(image) = frame {
+                    cx.drop_image(image, None);
+                }
             }
         })
         .detach();
@@ -99,10 +145,12 @@ impl Wallpaper {
                         .timer(Duration::from_millis(500))
                         .await;
                 }
+                #[cfg(target_os = "linux")]
+                let shader = matches!(frame, Frame::Shader(_));
                 let next = Instant::now() + Duration::from_secs_f64(1.0 / 12.0);
                 if this
                     .update_in(cx, |this, window, cx| {
-                        if let Some(old) =
+                        if let Some(Frame::Video(old)) =
                             std::mem::replace(&mut this.retiring, this.frame.replace(frame))
                         {
                             let _ = window.drop_image(old);
@@ -113,16 +161,38 @@ impl Wallpaper {
                 {
                     break;
                 }
+                #[cfg(target_os = "linux")]
+                if shader {
+                    let _ = this.update_in(cx, |this, window, _| {
+                        if let Some(Frame::Video(old)) = this.retiring.take() {
+                            let _ = window.drop_image(old);
+                        }
+                    });
+                    loop {
+                        let Ok(rate) = cx.update(|window, cx| {
+                            if !window.is_visible() || cx.reduce_motion() {
+                                return 2;
+                            }
+                            window.request_wallpaper_frame();
+                            if window.is_window_active() { 120 } else { 30 }
+                        }) else {
+                            return;
+                        };
+                        cx.background_executor()
+                            .timer(Duration::from_secs_f64(1.0 / rate as f64))
+                            .await;
+                    }
+                }
                 cx.background_executor()
                     .timer(next.saturating_duration_since(Instant::now()))
                     .await;
             }
             let _ = this.update_in(cx, |this, window, cx| {
-                if let Some(old) = this.retiring.take() {
+                if let Some(Frame::Video(old)) = this.retiring.take() {
                     let _ = window.drop_image(old);
                 }
                 if !received {
-                    if let Some(old) = this.frame.take() {
+                    if let Some(Frame::Video(old)) = this.frame.take() {
                         let _ = window.drop_image(old);
                     }
                     this.failed = true;
@@ -154,7 +224,26 @@ impl Render for Wallpaper {
             Fit::Cover => ObjectFit::Cover,
             Fit::Contain => ObjectFit::Contain,
         };
-        if let Some(frame) = &self.frame {
+        #[cfg(target_os = "linux")]
+        if let Some(Frame::Shader(scene)) = self.frame.clone() {
+            return layer.bg(black()).child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        let fitted = fit.get_bounds(
+                            bounds,
+                            size(
+                                scene.layers[0].width().into(),
+                                scene.layers[0].height().into(),
+                            ),
+                        );
+                        window.paint_wallpaper(fitted, scene);
+                    },
+                )
+                .size_full(),
+            );
+        }
+        if let Some(Frame::Video(frame)) = &self.frame {
             layer
                 .bg(black())
                 .child(img(frame.clone()).size_full().object_fit(fit).opacity(0.39))
@@ -172,7 +261,7 @@ fn render_frame(buffer: image::RgbaImage) -> Arc<RenderImage> {
     )]))
 }
 
-fn decode(path: &Path, send: async_channel::Sender<Arc<RenderImage>>) -> std::io::Result<()> {
+fn decode(path: &Path, send: async_channel::Sender<Frame>) -> std::io::Result<()> {
     let probe = Command::new("ffprobe")
         .args([
             "-v",
@@ -230,7 +319,10 @@ fn decode(path: &Path, send: async_channel::Sender<Arc<RenderImage>>) -> std::io
             break;
         }
         let buffer = image::RgbaImage::from_raw(w, h, pixels).unwrap();
-        if send.send_blocking(render_frame(buffer)).is_err() {
+        if send
+            .send_blocking(Frame::Video(render_frame(buffer)))
+            .is_err()
+        {
             break;
         }
     }
