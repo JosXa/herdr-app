@@ -29,28 +29,33 @@ pub(super) fn sync(
         return;
     };
     let path = mods::app_dir().join(image);
-    if cx.reduce_motion() || !path.is_file() {
+    let still = cx.reduce_motion();
+    if !path.is_file() {
         *slot = None;
         return;
     }
     if !refresh
-        && slot
-            .as_ref()
-            .is_some_and(|v| v.read(cx).image == *image && v.read(cx).fit == *fit)
+        && slot.as_ref().is_some_and(|v| {
+            v.read(cx).image == *image && v.read(cx).fit == *fit && v.read(cx).still == still
+        })
     {
         return;
     }
+    let path = path.canonicalize().unwrap_or(path);
     let previous = slot
         .take()
         .and_then(|old| old.update(cx, |old, _| old.frame.take()));
-    *slot = Some(cx.new(|cx| Wallpaper::new(image.clone(), *fit, path, previous, window, cx)));
+    *slot =
+        Some(cx.new(|cx| Wallpaper::new(image.clone(), *fit, path, previous, still, window, cx)));
 }
 
 pub(super) struct Wallpaper {
     image: String,
     fit: Fit,
     frame: Option<Arc<RenderImage>>,
+    retiring: Option<Arc<RenderImage>>,
     failed: bool,
+    still: bool,
     _playback: Task<()>,
 }
 
@@ -60,23 +65,35 @@ impl Wallpaper {
         fit: Fit,
         path: PathBuf,
         previous: Option<Arc<RenderImage>>,
+        still: bool,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let (send, frames) = async_channel::bounded(1);
         std::thread::spawn(move || {
-            if let Err(error) = decode(&path, send) {
+            if let Ok(preview) = image::open(path.with_extension("first.jpg")) {
+                let mut pixels = preview.into_rgba8();
+                for pixel in pixels.pixels_mut() {
+                    pixel.0.swap(0, 2);
+                }
+                if send.send_blocking(render_frame(pixels)).is_err() {
+                    return;
+                }
+            }
+            if !still && let Err(error) = decode(&path, send) {
                 eprintln!("{}: {error}", path.display());
             }
         });
         cx.on_release(|this, cx| {
-            if let Some(frame) = this.frame.take() {
+            for frame in this.frame.take().into_iter().chain(this.retiring.take()) {
                 cx.drop_image(frame, None);
             }
         })
         .detach();
         let playback = cx.spawn_in(window, async move |this, cx| {
+            let mut received = false;
             while let Ok(frame) = frames.recv().await {
+                received = true;
                 while cx.update(|window, _| !window.is_visible()).unwrap_or(false) {
                     cx.background_executor()
                         .timer(Duration::from_millis(500))
@@ -85,7 +102,9 @@ impl Wallpaper {
                 let next = Instant::now() + Duration::from_secs_f64(1.0 / 12.0);
                 if this
                     .update_in(cx, |this, window, cx| {
-                        if let Some(old) = this.frame.replace(frame) {
+                        if let Some(old) =
+                            std::mem::replace(&mut this.retiring, this.frame.replace(frame))
+                        {
                             let _ = window.drop_image(old);
                         }
                         cx.notify();
@@ -99,10 +118,15 @@ impl Wallpaper {
                     .await;
             }
             let _ = this.update_in(cx, |this, window, cx| {
-                if let Some(old) = this.frame.take() {
+                if let Some(old) = this.retiring.take() {
                     let _ = window.drop_image(old);
                 }
-                this.failed = true;
+                if !received {
+                    if let Some(old) = this.frame.take() {
+                        let _ = window.drop_image(old);
+                    }
+                    this.failed = true;
+                }
                 cx.notify();
             });
         });
@@ -110,7 +134,9 @@ impl Wallpaper {
             image,
             fit,
             frame: previous,
+            retiring: None,
             failed: false,
+            still,
             _playback: playback,
         }
     }
@@ -138,6 +164,12 @@ impl Render for Wallpaper {
             layer
         }
     }
+}
+
+fn render_frame(buffer: image::RgbaImage) -> Arc<RenderImage> {
+    Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(
+        buffer
+    )]))
 }
 
 fn decode(path: &Path, send: async_channel::Sender<Arc<RenderImage>>) -> std::io::Result<()> {
@@ -198,8 +230,7 @@ fn decode(path: &Path, send: async_channel::Sender<Arc<RenderImage>>) -> std::io
             break;
         }
         let buffer = image::RgbaImage::from_raw(w, h, pixels).unwrap();
-        let frame = RenderImage::new(smallvec::smallvec![image::Frame::new(buffer)]);
-        if send.send_blocking(Arc::new(frame)).is_err() {
+        if send.send_blocking(render_frame(buffer)).is_err() {
             break;
         }
     }
