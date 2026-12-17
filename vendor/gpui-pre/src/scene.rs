@@ -769,6 +769,7 @@ impl From<PolychromeSprite> for Primitive {
 pub struct WallpaperScene {
     pub layers: [image::RgbaImage; 4],
     pub particles: Vec<[f32; 4]>,
+    pub cutouts: Vec<[[f32; 4]; 3]>,
     pub started: std::time::Instant,
 }
 

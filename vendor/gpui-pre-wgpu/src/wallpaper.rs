@@ -38,7 +38,7 @@ impl Wallpaper {
         });
         let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("wallpaper parameters"),
-            size: 16 * (4 + 64),
+            size: 16 * (4 + 64 + 64 * 3),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -115,6 +115,13 @@ impl Wallpaper {
                 entries: &entries,
             });
             queue.write_buffer(&self.uniforms, 64, bytemuck::cast_slice(&scene.particles));
+            if !scene.cutouts.is_empty() {
+                queue.write_buffer(
+                    &self.uniforms,
+                    16 * (4 + 64),
+                    bytemuck::cast_slice(&scene.cutouts),
+                );
+            }
             self.active = Some((scene.clone(), bind));
         }
         let bounds = surface.bounds;
@@ -141,7 +148,7 @@ impl Wallpaper {
             [
                 scene.layers[0].width() as f32 * 0.5,
                 scene.layers[0].height() as f32 * 0.5,
-                0.,
+                scene.cutouts.len() as f32,
                 0.,
             ],
         ];
@@ -152,7 +159,7 @@ impl Wallpaper {
         if let Some((scene, bind)) = &self.active {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, bind, &[]);
-            pass.draw(0..6, 0..1 + scene.particles.len() as u32);
+            pass.draw(0..6, 0..1 + (scene.cutouts.len() + scene.particles.len()) as u32);
         }
     }
 }

@@ -58,9 +58,24 @@ enum Frame {
 
 #[cfg(target_os = "linux")]
 fn load_scene(path: &Path) -> anyhow::Result<Frame> {
-    let particles: Vec<[f32; 4]> =
-        serde_json::from_slice(&std::fs::read(path.with_extension("scene.json"))?)?;
-    anyhow::ensure!(particles.len() <= 64);
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum SceneData {
+        WindMap(Vec<[f32; 4]>),
+        Cutouts {
+            particles: Vec<[f32; 4]>,
+            cutouts: Vec<[[f32; 4]; 3]>,
+        },
+    }
+    let data = std::fs::read(path.with_extension("scene.json"))?;
+    let (particles, cutouts) = match serde_json::from_slice(&data)? {
+        SceneData::WindMap(particles) => (particles, Vec::new()),
+        SceneData::Cutouts { particles, cutouts } => {
+            anyhow::ensure!(!cutouts.is_empty());
+            (particles, cutouts)
+        }
+    };
+    anyhow::ensure!(particles.len() <= 64 && cutouts.len() <= 64);
     let load = |name| image::open(path.with_extension(name)).map(|image| image.into_rgba8());
     let layers = [
         load("base.jpg")?,
@@ -76,6 +91,7 @@ fn load_scene(path: &Path) -> anyhow::Result<Frame> {
     Ok(Frame::Shader(Arc::new(WallpaperScene {
         layers,
         particles,
+        cutouts,
         started: Instant::now(),
     })))
 }

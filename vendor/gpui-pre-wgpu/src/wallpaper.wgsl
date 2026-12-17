@@ -1,9 +1,16 @@
+struct Cutout {
+    atlas: vec4f,
+    origin_pivot: vec4f,
+    response: vec4f,
+}
+
 struct Scene {
     screen: vec4f,
     bounds: vec4f,
     clip: vec4f,
     extent: vec4f,
     particles: array<vec4f, 64>,
+    cutouts: array<Cutout, 64>,
 }
 
 @group(0) @binding(0) var<uniform> scene: Scene;
@@ -19,15 +26,40 @@ struct Vertex {
     @location(1) @interpolate(flat) effect: vec3f,
 }
 
+fn gust(t: f32, start: f32, rise: f32, release: f32) -> f32 {
+    let dt = t-start;
+    return smoothstep(-rise,0.,dt)*(1.-smoothstep(0.,release,dt));
+}
+
+fn sway(response: vec4f) -> f32 {
+    let t = fract((scene.screen.z-response.y)/16.)*16.;
+    let breeze = gust(t,2.1,1.3,2.1)+.52*gust(t,3.8,.58,1.85)
+        +.36*gust(t,7.3,1.1,1.8)+.82*gust(t,11.8,1.9,2.55);
+    let settle = gust(t,5.75,.95,1.15)+.75*gust(t,14.55,1.1,1.);
+    let a = t*.39269908+response.z;
+    let rustle = .065*sin(9.*a)+.038*sin(14.*a+.7);
+    return response.x*(breeze*(1.+response.w*rustle)-.115*settle+.034*sin(3.*a));
+}
+
 @vertex
 fn vertex(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Vertex {
     let corners = array<vec2f,6>(vec2f(0,0),vec2f(1,0),vec2f(0,1),vec2f(0,1),vec2f(1,0),vec2f(1,1));
     var uv = corners[v];
     var location = uv;
     var effect = vec3f(-1,0,0);
-    if i > 0u {
-        let item = scene.particles[i-1u];
-        let p = f32(i)*2.39996;
+    let count = u32(scene.extent.z);
+    if i > 0u && i <= count {
+        let cel = scene.cutouts[i-1u];
+        let angle = sway(cel.response);
+        let rot = mat2x2f(cos(angle),sin(angle),-sin(angle),cos(angle));
+        let pivot = cel.origin_pivot.zw;
+        let local = uv*cel.atlas.zw;
+        location = (pivot+rot*(cel.origin_pivot.xy+local-pivot))/scene.extent.xy;
+        uv = (cel.atlas.xy+local)/scene.extent.xy;
+        effect.x = -2.;
+    } else if i > count {
+        let item = scene.particles[i-count-1u];
+        let p = f32(i-count)*2.39996;
         let a = scene.screen.z*0.39269908;
         var center = item.xy;
         var radius = vec2f(item.z);
@@ -79,6 +111,10 @@ fn fragment(in: Vertex) -> @location(0) vec4f {
     if in.effect.x >= 0. {
         return vec4f(particle(in.uv,in.effect,a)*scene.screen.w,0.);
     }
+    if in.effect.x == -2. {
+        let plant = textureSampleLevel(leaves,linear_filter,in.uv,0.);
+        return vec4f(plant.rgb*scene.screen.w,plant.a);
+    }
     let uv = in.uv;
     let p = uv*scene.extent.xy;
     let m = textureSampleLevel(motion,linear_filter,uv,0.);
@@ -129,8 +165,10 @@ fn fragment(in: Vertex) -> @location(0) vec4f {
         let right = textureSampleLevel(painting,linear_filter,cloud+vec2f(24.,0.)/extent,0.).rgb;
         rgb = mix(rgb,mix(left,right,smoothstep(0.,1.,f)),m.a*.68);
     }
-    let plant = textureSampleLevel(leaves,linear_filter,uv+wind/extent,0.);
-    rgb = rgb*(1.-plant.a)+plant.rgb;
+    if scene.extent.z == 0. {
+        let plant = textureSampleLevel(leaves,linear_filter,uv+wind/extent,0.);
+        rgb = rgb*(1.-plant.a)+plant.rgb;
+    }
     if l.r>0. {
         let flicker = .45*sin(13.*a+p.x*.016)+.22*sin(29.*a+p.y*.021)+.19*cos(37.*a)+.28*sin(5.*a);
         light += vec3f(1.,.6,.245)*l.r*.147*flicker;
