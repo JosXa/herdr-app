@@ -767,10 +767,20 @@ impl From<PolychromeSprite> for Primitive {
 #[derive(Debug)]
 #[allow(missing_docs)]
 pub struct WallpaperScene {
-    pub layers: [image::RgbaImage; 4],
+    pub layers: Vec<image::RgbaImage>,
+    pub mesh: Option<WallpaperMesh>,
     pub particles: Vec<[f32; 4]>,
     pub cutouts: Vec<[[f32; 4]; 3]>,
     pub started: std::time::Instant,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+#[allow(missing_docs)]
+pub struct WallpaperMesh {
+    pub vertices: Vec<u8>,
+    pub opaque: u32,
+    pub period: f64,
 }
 
 #[derive(Clone, Debug)]

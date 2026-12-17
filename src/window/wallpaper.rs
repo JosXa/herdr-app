@@ -66,23 +66,45 @@ fn load_scene(path: &Path) -> anyhow::Result<Frame> {
             particles: Vec<[f32; 4]>,
             cutouts: Vec<[[f32; 4]; 3]>,
         },
+        Mesh {
+            opaque: u32,
+            period: f64,
+        },
     }
     let data = std::fs::read(path.with_extension("scene.json"))?;
-    let (particles, cutouts) = match serde_json::from_slice(&data)? {
-        SceneData::WindMap(particles) => (particles, Vec::new()),
+    let (particles, cutouts, mesh) = match serde_json::from_slice(&data)? {
+        SceneData::WindMap(particles) => (particles, Vec::new(), None),
         SceneData::Cutouts { particles, cutouts } => {
             anyhow::ensure!(!cutouts.is_empty());
-            (particles, cutouts)
+            (particles, cutouts, None)
+        }
+        SceneData::Mesh { opaque, period } => {
+            let vertices = std::fs::read(path.with_extension("mesh"))?;
+            anyhow::ensure!(period > 0. && opaque > 0 && opaque % 3 == 0);
+            anyhow::ensure!(vertices.len() % 144 == 0 && vertices.len() / 48 >= opaque as usize);
+            (
+                Vec::new(),
+                Vec::new(),
+                Some(WallpaperMesh {
+                    vertices,
+                    opaque,
+                    period,
+                }),
+            )
         }
     };
     anyhow::ensure!(particles.len() <= 64 && cutouts.len() <= 64);
     let load = |name| image::open(path.with_extension(name)).map(|image| image.into_rgba8());
-    let layers = [
-        load("base.jpg")?,
-        load("motion.png")?,
-        load("light.png")?,
-        load("plants.png")?,
-    ];
+    let layers = if mesh.is_some() {
+        vec![load("surface.jpg")?, load("plate.jpg")?]
+    } else {
+        vec![
+            load("base.jpg")?,
+            load("motion.png")?,
+            load("light.png")?,
+            load("plants.png")?,
+        ]
+    };
     anyhow::ensure!(
         layers
             .iter()
@@ -90,6 +112,7 @@ fn load_scene(path: &Path) -> anyhow::Result<Frame> {
     );
     Ok(Frame::Shader(Arc::new(WallpaperScene {
         layers,
+        mesh,
         particles,
         cutouts,
         started: Instant::now(),

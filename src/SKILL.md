@@ -124,6 +124,7 @@ those files or the generated guide. The app rewrites them on start.
   For root-image or looping MP4 changes, run `herdr-app do layout.refresh_background`.
   MP4 rotation can show the clip's full-brightness `.first.jpg` during decoder startup or reduced motion. The matching dimmed JPEG is the fallback.
   On Linux a complete `.scene.json` wallpaper beside the resolved clip uses a GPU shader. A particle list uses a wind map; an object with `particles` and `cutouts` uses pivoted layers. Refresh after changing its layers.
+  An object with `opaque` (solid vertex count) and `period` (loop seconds) selects a 3D scene with `.mesh`, `.surface.jpg` and `.plate.jpg` beside the clip.
 - Make only the requested change. Don't touch unrelated mods or settings.
 - Use theme colors. Do not retain a mod's `cx` across callbacks; each
   callback receives its own. Native animations, not redraw timers, keep

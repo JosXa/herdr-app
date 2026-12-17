@@ -2,7 +2,11 @@ use gpui::{DevicePixels, PaintSurface, Size, WallpaperScene};
 use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
+mod diorama;
+
 pub(crate) struct Wallpaper {
+    format: wgpu::TextureFormat,
+    diorama: Option<diorama::Diorama>,
     pipeline: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
     active: Option<(Arc<WallpaperScene>, wgpu::BindGroup)>,
@@ -43,6 +47,8 @@ impl Wallpaper {
             mapped_at_creation: false,
         });
         Self {
+            format,
+            diorama: None,
             pipeline,
             uniforms,
             active: None,
@@ -62,29 +68,33 @@ impl Wallpaper {
             .as_ref()
             .is_none_or(|(current, _)| !Arc::ptr_eq(current, scene))
         {
-            let views = scene.layers.each_ref().map(|pixels| {
-                device
-                    .create_texture_with_data(
-                        queue,
-                        &wgpu::TextureDescriptor {
-                            label: Some("wallpaper layer"),
-                            size: wgpu::Extent3d {
-                                width: pixels.width(),
-                                height: pixels.height(),
-                                depth_or_array_layers: 1,
+            let views: Vec<_> = scene
+                .layers
+                .iter()
+                .map(|pixels| {
+                    device
+                        .create_texture_with_data(
+                            queue,
+                            &wgpu::TextureDescriptor {
+                                label: Some("wallpaper layer"),
+                                size: wgpu::Extent3d {
+                                    width: pixels.width(),
+                                    height: pixels.height(),
+                                    depth_or_array_layers: 1,
+                                },
+                                mip_level_count: 1,
+                                sample_count: 1,
+                                dimension: wgpu::TextureDimension::D2,
+                                format: wgpu::TextureFormat::Rgba8Unorm,
+                                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                                view_formats: &[],
                             },
-                            mip_level_count: 1,
-                            sample_count: 1,
-                            dimension: wgpu::TextureDimension::D2,
-                            format: wgpu::TextureFormat::Rgba8Unorm,
-                            usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                            view_formats: &[],
-                        },
-                        wgpu::util::TextureDataOrder::LayerMajor,
-                        pixels.as_raw(),
-                    )
-                    .create_view(&Default::default())
-            });
+                            wgpu::util::TextureDataOrder::LayerMajor,
+                            pixels.as_raw(),
+                        )
+                        .create_view(&Default::default())
+                })
+                .collect();
             let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
                 mag_filter: wgpu::FilterMode::Linear,
                 min_filter: wgpu::FilterMode::Linear,
@@ -109,12 +119,19 @@ impl Wallpaper {
                         resource: wgpu::BindingResource::TextureView(view),
                     }),
             );
+            self.diorama = scene
+                .mesh
+                .as_ref()
+                .map(|mesh| diorama::Diorama::new(device, self.format, mesh, &entries));
+            let pipeline = self.diorama.as_ref().map_or(&self.pipeline, |d| &d.solid);
             let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("wallpaper scene"),
-                layout: &self.pipeline.get_bind_group_layout(0),
+                layout: &pipeline.get_bind_group_layout(0),
                 entries: &entries,
             });
-            queue.write_buffer(&self.uniforms, 64, bytemuck::cast_slice(&scene.particles));
+            if !scene.particles.is_empty() {
+                queue.write_buffer(&self.uniforms, 64, bytemuck::cast_slice(&scene.particles));
+            }
             if !scene.cutouts.is_empty() {
                 queue.write_buffer(
                     &self.uniforms,
@@ -126,7 +143,7 @@ impl Wallpaper {
         }
         let bounds = surface.bounds;
         let clip = surface.content_mask.bounds;
-        let data = [
+        let mut data = [
             [
                 size.width.0 as f32,
                 size.height.0 as f32,
@@ -152,14 +169,32 @@ impl Wallpaper {
                 0.,
             ],
         ];
+        if let (Some(diorama), Some(mesh)) = (&mut self.diorama, &scene.mesh) {
+            diorama.resize(device, size);
+            data[0][2] = (scene.started.elapsed().as_secs_f64() / mesh.period).fract() as f32;
+            data[3] = [0., 0., 1., 0.];
+        }
         queue.write_buffer(&self.uniforms, 0, bytemuck::cast_slice(&data));
+    }
+
+    pub fn has_depth(&self) -> bool {
+        self.diorama.is_some()
+    }
+
+    pub fn draw_mesh(&self, encoder: &mut wgpu::CommandEncoder, frame: &wgpu::TextureView) {
+        if let (Some(diorama), Some((_, bind))) = (&self.diorama, &self.active) {
+            diorama.draw(encoder, frame, bind);
+        }
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if let Some((scene, bind)) = &self.active {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, bind, &[]);
-            pass.draw(0..6, 0..1 + (scene.cutouts.len() + scene.particles.len()) as u32);
+            pass.draw(
+                0..6,
+                0..1 + (scene.cutouts.len() + scene.particles.len()) as u32,
+            );
         }
     }
 }
