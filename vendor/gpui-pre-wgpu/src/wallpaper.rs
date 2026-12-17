@@ -172,7 +172,7 @@ impl Wallpaper {
         if let (Some(diorama), Some(mesh)) = (&mut self.diorama, &scene.mesh) {
             diorama.resize(device, size);
             data[0][2] = (scene.started.elapsed().as_secs_f64() / mesh.period).fract() as f32;
-            data[3] = [0., 0., 1., 0.];
+            data[3] = [0.; 4];
         }
         queue.write_buffer(&self.uniforms, 0, bytemuck::cast_slice(&data));
     }
