@@ -70,9 +70,51 @@ fn load_scene(path: &Path) -> anyhow::Result<Frame> {
             opaque: u32,
             period: f64,
         },
+        Program {
+            program: WallpaperEffect,
+            anchor: f32,
+        },
     }
     let data = std::fs::read(path.with_extension("scene.json"))?;
     let (particles, cutouts, mesh) = match serde_json::from_slice(&data)? {
+        SceneData::Program { program, anchor } => {
+            anyhow::ensure!((0.0..=1.0).contains(&anchor));
+            let wide = path
+                .parent()
+                .and_then(Path::file_name)
+                .is_some_and(|s| s == "ultrawide");
+            let assets = if wide {
+                path.to_owned()
+            } else {
+                path.with_file_name("ultrawide")
+                    .join(path.file_name().unwrap())
+            };
+            let suffixes: &[&str] = match program {
+                WallpaperEffect::MidnightKoi => {
+                    &["plate.png", "silk.png", "cover.png", "paths.png"]
+                }
+                _ => &["plate.png", "noise.png"],
+            };
+            let layers = suffixes
+                .iter()
+                .map(|name| image::open(assets.with_extension(name)).map(|im| im.into_rgba8()))
+                .collect::<Result<Vec<_>, _>>()?;
+            if program == WallpaperEffect::MidnightKoi {
+                anyhow::ensure!(layers[3].dimensions() == (291, 840));
+            }
+            return Ok(Frame::Shader(Arc::new(WallpaperScene {
+                layers,
+                mesh: None,
+                particles: vec![],
+                cutouts: vec![],
+                program: Some(WallpaperProgram {
+                    kind: program,
+                    anchor,
+                    dimensions: if wide { [3840, 1616] } else { [3024, 1968] },
+                }),
+                started: Instant::now(),
+            })));
+        }
         SceneData::WindMap(particles) => (particles, Vec::new(), None),
         SceneData::Cutouts { particles, cutouts } => {
             anyhow::ensure!(!cutouts.is_empty());
@@ -113,6 +155,7 @@ fn load_scene(path: &Path) -> anyhow::Result<Frame> {
     Ok(Frame::Shader(Arc::new(WallpaperScene {
         layers,
         mesh,
+        program: None,
         particles,
         cutouts,
         started: Instant::now(),
@@ -122,6 +165,7 @@ fn load_scene(path: &Path) -> anyhow::Result<Frame> {
 pub(super) struct Wallpaper {
     image: String,
     fit: Fit,
+    anchor: f32,
     frame: Option<Frame>,
     retiring: Option<Frame>,
     failed: bool,
@@ -139,6 +183,7 @@ impl Wallpaper {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let anchor = anchor(&path);
         let (send, frames) = async_channel::bounded(1);
         std::thread::spawn(move || {
             if let Ok(preview) = image::open(path.with_extension("first.jpg")) {
@@ -242,6 +287,7 @@ impl Wallpaper {
         Self {
             image,
             fit,
+            anchor,
             frame: previous,
             retiring: None,
             failed: false,
@@ -259,39 +305,79 @@ impl Render for Wallpaper {
             .left_0()
             .size_full()
             .overflow_hidden();
-        let fit = match self.fit {
-            Fit::Cover => ObjectFit::Cover,
-            Fit::Contain => ObjectFit::Contain,
-        };
+        let fit = self.fit;
         #[cfg(target_os = "linux")]
         if let Some(Frame::Shader(scene)) = self.frame.clone() {
+            let (dimensions, anchor) = scene.program.as_ref().map_or(
+                ([scene.layers[0].width(), scene.layers[0].height()], 0.5),
+                |program| (program.dimensions, program.anchor),
+            );
             return layer.bg(black()).child(
                 canvas(
                     |_, _, _| (),
                     move |bounds, _, window, _| {
-                        let fitted = fit.get_bounds(
-                            bounds,
-                            size(
-                                scene.layers[0].width().into(),
-                                scene.layers[0].height().into(),
-                            ),
-                        );
-                        window.paint_wallpaper(fitted, scene);
+                        let artwork = size(dimensions[0].into(), dimensions[1].into());
+                        window.paint_wallpaper(fitted(bounds, fit, artwork, anchor), scene);
                     },
                 )
                 .size_full(),
             );
         }
-        if let Some(Frame::Video(frame)) = &self.frame {
-            layer
-                .bg(black())
-                .child(img(frame.clone()).size_full().object_fit(fit).opacity(0.39))
+        if let Some(Frame::Video(frame)) = self.frame.clone() {
+            let anchor = self.anchor;
+            layer.bg(black()).child(
+                div().size_full().opacity(0.39).child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, _, window, _| {
+                            let fitted = fitted(bounds, fit, frame.size(0), anchor);
+                            let _ = window.paint_image(
+                                fitted,
+                                fitted,
+                                Corners::default(),
+                                frame,
+                                0,
+                                false,
+                            );
+                        },
+                    )
+                    .size_full(),
+                ),
+            )
         } else if self.failed {
+            let fit = match fit {
+                Fit::Cover => ObjectFit::Cover,
+                Fit::Contain => ObjectFit::Contain,
+            };
             layer.child(img(poster(&self.image)).size_full().object_fit(fit))
         } else {
             layer
         }
     }
+}
+
+fn fitted(
+    bounds: Bounds<Pixels>,
+    fit: Fit,
+    artwork: Size<DevicePixels>,
+    anchor: f32,
+) -> Bounds<Pixels> {
+    match fit {
+        Fit::Contain => ObjectFit::Contain.get_bounds(bounds, artwork),
+        Fit::Cover => {
+            let mut fitted = ObjectFit::Cover.get_bounds(bounds, artwork);
+            fitted.origin.x = bounds.origin.x + (bounds.size.width - fitted.size.width) * anchor;
+            fitted
+        }
+    }
+}
+
+fn anchor(path: &Path) -> f32 {
+    std::fs::read(path.with_extension("scene.json"))
+        .ok()
+        .and_then(|data| serde_json::from_slice::<serde_json::Value>(&data).ok())
+        .and_then(|scene| scene.get("anchor")?.as_f64())
+        .map_or(0.5, |anchor| anchor.clamp(0.0, 1.0) as f32)
 }
 
 fn render_frame(buffer: image::RgbaImage) -> Arc<RenderImage> {

@@ -3,10 +3,12 @@ use std::sync::Arc;
 use wgpu::util::DeviceExt;
 
 mod diorama;
+mod program;
 
 pub(crate) struct Wallpaper {
     format: wgpu::TextureFormat,
     diorama: Option<diorama::Diorama>,
+    program: Option<program::Program>,
     pipeline: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
     active: Option<(Arc<WallpaperScene>, wgpu::BindGroup)>,
@@ -49,6 +51,7 @@ impl Wallpaper {
         Self {
             format,
             diorama: None,
+            program: None,
             pipeline,
             uniforms,
             active: None,
@@ -63,6 +66,34 @@ impl Wallpaper {
         size: Size<DevicePixels>,
     ) {
         let scene = &surface.wallpaper;
+        if let Some(program) = &scene.program {
+            self.active = None;
+            self.diorama = None;
+            if self
+                .program
+                .as_ref()
+                .is_none_or(|p| !Arc::ptr_eq(&p.scene, scene))
+            {
+                self.program = Some(program::Program::new(
+                    device,
+                    queue,
+                    self.format,
+                    scene.clone(),
+                    program.kind,
+                    &self.uniforms,
+                ));
+            }
+            self.program.as_mut().unwrap().prepare(
+                device,
+                queue,
+                &self.uniforms,
+                surface,
+                size,
+                program,
+            );
+            return;
+        }
+        self.program = None;
         if self
             .active
             .as_ref()
@@ -177,6 +208,12 @@ impl Wallpaper {
         queue.write_buffer(&self.uniforms, 0, bytemuck::cast_slice(&data));
     }
 
+    pub fn prepare_layers(&self, encoder: &mut wgpu::CommandEncoder) {
+        if let Some(program) = &self.program {
+            program.prepare_layers(encoder);
+        }
+    }
+
     pub fn has_depth(&self) -> bool {
         self.diorama.is_some()
     }
@@ -188,7 +225,9 @@ impl Wallpaper {
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if let Some((scene, bind)) = &self.active {
+        if let Some(program) = &self.program {
+            program.draw(pass);
+        } else if let Some((scene, bind)) = &self.active {
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, bind, &[]);
             pass.draw(

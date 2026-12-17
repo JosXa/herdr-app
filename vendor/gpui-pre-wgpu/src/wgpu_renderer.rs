@@ -1697,6 +1697,10 @@ impl WgpuRendererCore {
                     label: Some("main_encoder"),
                 });
 
+        #[cfg(target_os = "linux")]
+        if let Some(wallpaper) = &self.wallpaper {
+            wallpaper.prepare_layers(&mut encoder);
+        }
         {
             let main_pass = |load| wgpu::RenderPassColorAttachment {
                 view: frame_view,

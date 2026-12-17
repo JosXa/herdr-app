@@ -769,9 +769,29 @@ impl From<PolychromeSprite> for Primitive {
 pub struct WallpaperScene {
     pub layers: Vec<image::RgbaImage>,
     pub mesh: Option<WallpaperMesh>,
+    pub program: Option<WallpaperProgram>,
     pub particles: Vec<[f32; 4]>,
     pub cutouts: Vec<[[f32; 4]; 3]>,
     pub started: std::time::Instant,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+#[allow(missing_docs)]
+pub struct WallpaperProgram {
+    pub kind: WallpaperEffect,
+    pub dimensions: [u32; 2],
+    pub anchor: f32,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Copy, Clone, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+#[allow(missing_docs)]
+pub enum WallpaperEffect {
+    WarmReboot,
+    Soundings,
+    MidnightKoi,
 }
 
 #[cfg(target_os = "linux")]
