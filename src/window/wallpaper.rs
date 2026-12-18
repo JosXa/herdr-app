@@ -78,29 +78,36 @@ fn load_scene(path: &Path) -> anyhow::Result<Frame> {
     let data = std::fs::read(path.with_extension("scene.json"))?;
     let (particles, cutouts, mesh) = match serde_json::from_slice(&data)? {
         SceneData::Program { program, anchor } => {
+            use WallpaperEffect::*;
             anyhow::ensure!((0.0..=1.0).contains(&anchor));
             let wide = path
                 .parent()
                 .and_then(Path::file_name)
                 .is_some_and(|s| s == "ultrawide");
-            let assets = if wide {
+            let assets = if wide || !program.shared_canvas() {
                 path.to_owned()
             } else {
                 path.with_file_name("ultrawide")
                     .join(path.file_name().unwrap())
             };
             let suffixes: &[&str] = match program {
-                WallpaperEffect::MidnightKoi => {
-                    &["plate.png", "silk.png", "cover.png", "paths.png"]
-                }
-                _ => &["plate.png", "noise.png"],
+                MidnightKoi => &["plate.png", "silk.png", "cover.png", "paths.png"],
+                WarmReboot | Soundings => &["plate.png", "noise.png"],
+                BorrowedDreams => &["base.jpg", "noise.png", "flow.png"],
+                JellyfishPortholeStudy => &["plate.png", "layers.png"],
+                RainHourAtTheNoodleStop => &["plate.png", "mask.png", "grain.png"],
+                AirshipGondolaAurora => &["base.jpg", "fields.png", "sky.png"],
+                LofiCorgiFiresideCabin => &["base.jpg", "masks.png", "noise.png"],
             };
             let layers = suffixes
                 .iter()
                 .map(|name| image::open(assets.with_extension(name)).map(|im| im.into_rgba8()))
                 .collect::<Result<Vec<_>, _>>()?;
-            if program == WallpaperEffect::MidnightKoi {
+            if program == MidnightKoi {
                 anyhow::ensure!(layers[3].dimensions() == (291, 840));
+            }
+            if program == BorrowedDreams {
+                anyhow::ensure!(layers[2].dimensions() == (2800, 900));
             }
             return Ok(Frame::Shader(Arc::new(WallpaperScene {
                 layers,

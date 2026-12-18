@@ -61,25 +61,36 @@ impl Program {
             WarmReboot => include_wgsl!("bath.wgsl"),
             Soundings => include_wgsl!("soundings.wgsl"),
             MidnightKoi => include_wgsl!("pond.wgsl"),
+            BorrowedDreams => include_wgsl!("borrowed-dreams.wgsl"),
+            JellyfishPortholeStudy => include_wgsl!("medusa.wgsl"),
+            RainHourAtTheNoodleStop => include_wgsl!("noodle.wgsl"),
+            AirshipGondolaAurora => include_wgsl!("aurora.wgsl"),
+            LofiCorgiFiresideCabin => include_wgsl!("fireside.wgsl"),
         });
         let layers: Vec<_> = scene
             .layers
             .iter()
-            .map(|pixels| {
+            .enumerate()
+            .map(|(index, pixels)| {
+                let (width, format) = if kind == BorrowedDreams && index == 2 {
+                    (pixels.width() / 2, TextureFormat::Rgba16Float)
+                } else {
+                    (pixels.width(), TextureFormat::Rgba8Unorm)
+                };
                 device
                     .create_texture_with_data(
                         queue,
                         &TextureDescriptor {
                             label: Some("wallpaper material"),
                             size: Extent3d {
-                                width: pixels.width(),
+                                width,
                                 height: pixels.height(),
                                 depth_or_array_layers: 1,
                             },
                             mip_level_count: 1,
                             sample_count: 1,
                             dimension: TextureDimension::D2,
-                            format: TextureFormat::Rgba8Unorm,
+                            format,
                             usage: TextureUsages::TEXTURE_BINDING,
                             view_formats: &[],
                         },
@@ -160,14 +171,20 @@ impl Program {
                     &[clock, linear, tiled, tex(0), tex(1)],
                 )
             }
-            Soundings => draw(
-                "vert",
-                "frag",
-                format,
-                3,
-                1,
-                &[clock, tiled, tex(0), tex(1)],
-            ),
+            Soundings
+            | BorrowedDreams
+            | RainHourAtTheNoodleStop
+            | LofiCorgiFiresideCabin
+            | AirshipGondolaAurora
+            | JellyfishPortholeStudy => {
+                let filter = match kind {
+                    AirshipGondolaAurora | JellyfishPortholeStudy => linear,
+                    _ => tiled,
+                };
+                let mut resources = vec![clock, filter];
+                resources.extend(layers.iter().map(BindingResource::TextureView));
+                draw("vert", "frag", format, 3, 1, &resources)
+            }
             MidnightKoi => {
                 school = Some(draw(
                     "rig",
@@ -210,17 +227,38 @@ impl Program {
         let bounds = surface.bounds;
         let clip = surface.content_mask.bounds;
         let elapsed = self.scene.started.elapsed().as_secs_f64();
-        let seconds = match program.kind {
-            WallpaperEffect::MidnightKoi => elapsed % 28.,
-            _ => elapsed % 24.,
-        };
-        let (x, y, w, h) = if program.dimensions[0] == 3840 {
-            (0., 2., 3840., 1616.)
+        use WallpaperEffect::*;
+        let seconds = elapsed
+            % match program.kind {
+                MidnightKoi => 28.,
+                WarmReboot | Soundings | AirshipGondolaAurora => 24.,
+                BorrowedDreams
+                | JellyfishPortholeStudy
+                | RainHourAtTheNoodleStop
+                | LofiCorgiFiresideCabin => 20.,
+            };
+        let artwork = if program.kind.shared_canvas() {
+            let (x, y, w, h) = if program.dimensions[0] == 3840 {
+                (0., 2., 3840., 1616.)
+            } else {
+                ((675. * program.anchor).round() * 2., 0., 2490., 1620.)
+            };
+            let sx = bounds.size.width.0 / w;
+            let sy = bounds.size.height.0 / h;
+            [
+                bounds.origin.x.0 - x * sx,
+                bounds.origin.y.0 - y * sy,
+                3840. * sx,
+                1620. * sy,
+            ]
         } else {
-            ((675. * program.anchor).round() * 2., 0., 2490., 1620.)
+            [
+                bounds.origin.x.0,
+                bounds.origin.y.0,
+                bounds.size.width.0,
+                bounds.size.height.0,
+            ]
         };
-        let sx = bounds.size.width.0 / w;
-        let sy = bounds.size.height.0 / h;
         let data = [
             [
                 size.width.0 as f32,
@@ -228,12 +266,7 @@ impl Program {
                 seconds as f32,
                 0.39,
             ],
-            [
-                bounds.origin.x.0 - x * sx,
-                bounds.origin.y.0 - y * sy,
-                3840. * sx,
-                1620. * sy,
-            ],
+            artwork,
             [
                 clip.origin.x.0.max(bounds.origin.x.0),
                 clip.origin.y.0.max(bounds.origin.y.0),

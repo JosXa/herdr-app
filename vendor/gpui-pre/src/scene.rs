@@ -792,6 +792,19 @@ pub enum WallpaperEffect {
     WarmReboot,
     Soundings,
     MidnightKoi,
+    BorrowedDreams,
+    JellyfishPortholeStudy,
+    RainHourAtTheNoodleStop,
+    AirshipGondolaAurora,
+    LofiCorgiFiresideCabin,
+}
+
+#[cfg(target_os = "linux")]
+impl WallpaperEffect {
+    #[allow(missing_docs)]
+    pub fn shared_canvas(self) -> bool {
+        matches!(self, Self::WarmReboot | Self::Soundings | Self::MidnightKoi)
+    }
 }
 
 #[cfg(target_os = "linux")]
