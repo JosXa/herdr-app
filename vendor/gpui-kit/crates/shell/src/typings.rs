@@ -2353,6 +2353,11 @@ const WINDOW: &str = r#"
     is_fullscreen(): boolean;
     /** `Window::is_maximized`. */
     is_maximized(): boolean;
+    /**
+     * `TextSelection::selected_text`: the text selected across this window's selectable
+     * text, in document order, or an empty string. Text inputs keep their own selection.
+     */
+    selected_text(): string;
 
     /**
      * `Window::set_rem_size`. Rescales everything expressed in rems.

@@ -6832,6 +6832,7 @@ globalThis.__gpui = (() => {
     is_window_active: () => __window_is_active(),
     is_fullscreen: () => __window_is_fullscreen(),
     is_maximized: () => __window_is_maximized(),
+    selected_text: () => __window_selected_text(),
 
     // What the window can be told. Refused from `render` for the reason
     // `cx.notify()` is: a frame that changes the window it is drawing into is

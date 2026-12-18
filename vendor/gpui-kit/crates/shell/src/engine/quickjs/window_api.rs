@@ -14,6 +14,7 @@
 //! frame arguing with itself, so those take the same guard the overlays do.
 
 use gpui::{Window, WindowAppearance};
+use gpui_base::TextSelection;
 use rquickjs::{Ctx, Exception, Object, Result as JsResult, function::Func};
 
 use crate::action::ShellAction;
@@ -73,6 +74,18 @@ pub(super) fn install(ctx: &Ctx<'_>) -> JsResult<()> {
         "__window_is_maximized",
         Func::from(|ctx: Ctx<'_>| -> JsResult<bool> {
             read(&ctx, "window.is_maximized()", Window::is_maximized)
+        }),
+    )?;
+    globals.set(
+        "__window_selected_text",
+        Func::from(|ctx: Ctx<'_>| -> JsResult<String> {
+            scope::with_current(TextSelection::selected_text).ok_or_else(|| {
+                Exception::throw_type(
+                    &ctx,
+                    "window.selected_text() needs a live host call; call it from render(), \
+                     init(), an event handler or a task",
+                )
+            })
         }),
     )?;
 
