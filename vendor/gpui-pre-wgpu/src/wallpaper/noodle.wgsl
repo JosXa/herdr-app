@@ -114,6 +114,52 @@ fn cascade(p:vec2f,t:f32,c:vec3f) -> vec3f {
     let base = smoothstep(.074,.36,c.g);
     return vec3f(.42,.91,1.)*base*shine*.49*smoothstep(0.,25.,h);
 }
+fn nod(seconds:f32,start:f32,hold:f32) -> f32 {
+    let s = seconds-start;
+    return smoothstep(0.,1.35,s)*(1.-smoothstep(hold,hold+2.1,s));
+}
+fn diner(p:vec2f,t:f32) -> vec2f {
+    let seconds = t*20.;
+    let lean = nod(seconds,2.9,2.05)+.72*nod(seconds,12.1,2.85)-.33*nod(seconds,7.6,1.52);
+    let breath = sin(t*tau*4.)+.32*sin(t*tau*7.);
+    let collar = min(850.,max(844.-1.21*(p.x-1752.),820.-.51*(p.x-1772.)));
+    let neck = 1.-smoothstep(collar-14.,collar+1.,p.y);
+    let grip = 1.-smoothstep(817.,834.,p.y)*(1.-smoothstep(1731.,1737.,p.x));
+    let weight = neck*grip*smoothstep(1694.,1719.,p.x)*smoothstep(747.,768.,p.y)*(1.-smoothstep(1801.,1820.,p.x));
+    let arm = p-vec2f(1773,824);
+    let angle = .125*lean+.014*breath;
+    return weight*(vec2f(-arm.y,arm.x)*sin(angle)+arm*(cos(angle)-1.)+
+        vec2f(2.6*lean,-4.1*lean+.95*breath));
+}
+fn lamp(p:vec2f,t:f32,c:vec3f) -> vec3f {
+    let q = p-vec2f(1351,314);
+    let pulse = .095*sin(t*tau*7.)+.053*sin(t*tau*13.+1.2)+.037*sin(t*tau*31.+.5);
+    let glass = bell(q.x/25.)*bell(q.y/32.)*smoothstep(.2,.8,c.g);
+    let glow = bell(q.x/53.)*bell(q.y/59.);
+    let glint = bell((q.x-4.)/33.)*bell((q.y-75.)/6.);
+    return copper*pulse*(glass*.83+glow*.24+glint*c.r*.57);
+}
+fn bridge(p:vec2f,t:f32,c:vec3f,drops:f32) -> vec3f {
+    let bend = max(0.,p.x-2310.)/320.;
+    let height = 145.+.241*(p.x-2050.)+82.*bend*bend*bend;
+    let distance = p.y-height;
+    let beam = bell(distance/48.)*smoothstep(1970.,2020.,p.x)*(1.-smoothstep(2640.,2680.,p.x));
+    let warm = smoothstep(.02,.21,c.r-c.b);
+    let tint = mix(ice,copper,warm);
+    let veil = flow(vec2f(p.x/23.,p.y/52.),vec2f(-.9,9.),t*11.);
+    let bulbs = smoothstep(.31,.76,c.g);
+    let scatter = smoothstep(.11,.35,max(c.r,c.b));
+    return beam*tint*(scatter*drops*.72+bulbs*(veil.x*.41-.5*drops)+scatter*veil.z*.096);
+}
+fn violet(p:vec2f,t:f32,c:vec3f) -> vec3f {
+    let q = p-vec2f(2730,493);
+    let y = q.y+.093*q.x;
+    let strip = bell(q.x/192.)*bell(y/23.);
+    let neon = smoothstep(.018,.18,min(c.r,c.b)-c.g);
+    let wave = sin(t*tau*6.-q.x*.024)+.54*sin(t*tau*13.+q.x*.081);
+    let halo = bell(q.x/87.)*bell(y/15.);
+    return vec3f(1.,.35,.86)*wave*(.235*strip*neon+.034*halo);
+}
 @fragment fn frag(@builtin(position) coord:vec4f) -> @location(0) vec4f {
     if any(coord.xy<scene.clip.xy) || any(coord.xy>=scene.clip.zw) { discard; }
     let uv = (coord.xy-scene.bounds.xy)/scene.bounds.zw;
@@ -121,7 +167,11 @@ fn cascade(p:vec2f,t:f32,c:vec3f) -> vec3f {
     let p = select(uv*size,(uv*size-vec2f(-237.36,247.8))/.911111,size.x<3500.);
     let t = fract(scene.frame.z/20.);
     let m = textureSampleLevel(masks,linear,uv,0);
-    var c = textureSampleLevel(plate,linear,uv,0).rgb;
+    var paint = uv;
+    if p.x>1694. && p.x<1820. && p.y>747. && p.y<853. {
+        paint += diner(p,t)*select(1.,.911111,size.x<3500.)/size;
+    }
+    var c = textureSampleLevel(plate,linear,paint,0).rgb;
     if m.g>0. { c += m.g*cascade(p,t,c); }
     if m.a+m.b>0. {
         let wave = flow(p/vec2f(33,4),vec2f(1.7,6.),t*5.);
@@ -152,6 +202,11 @@ fn cascade(p:vec2f,t:f32,c:vec3f) -> vec3f {
     let far = rain(slant,t,vec2f(12,115),.76,16.,8.,52.);
     let mid = rain(slant,t,vec2f(25,190),1.04,23.,9.,153.);
     let near = rain(slant,t,vec2f(62,328),1.55,39.,8.,307.);
+    if abs(p.x-1351.)<145. && abs(p.y-314.)<152. { c += lamp(p,t,c); }
+    if p.x>1970. && p.x<2680. && p.y>0. && p.y<485. {
+        c += bridge(p,t,c,far+.78*mid+.48*near);
+    }
+    if abs(p.x-2730.)<390. && abs(p.y-493.)<103. { c += violet(p,t,c); }
     let shelter = 1.-smoothstep(630.,701.,p.y)*smoothstep(1140.,1360.,p.x)*(1.-smoothstep(1935.,2060.,p.x))*(1.-smoothstep(1070.,1160.,p.y));
     let light = mix(ice,copper,exp(-sq((p.x-1460.)/660.)-sq((p.y-752.)/340.)));
     c += light*((far*.175+mid*.213)*m.r+near*.17*shelter)*(.68+.32*smoothstep(.01,.18,c.g));
