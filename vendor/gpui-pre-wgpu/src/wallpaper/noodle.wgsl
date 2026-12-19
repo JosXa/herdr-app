@@ -4,6 +4,7 @@ struct Scene { frame: vec4f, bounds: vec4f, clip: vec4f }
 @group(0) @binding(2) var plate: texture_2d<f32>;
 @group(0) @binding(3) var masks: texture_2d<f32>;
 @group(0) @binding(4) var grain: texture_2d<f32>;
+@group(0) @binding(5) var head: texture_2d<f32>;
 const tau = 6.28318530718;
 const copper = vec3f(1,.74,.46);
 const ice = vec3f(.51,.81,1);
@@ -114,24 +115,32 @@ fn cascade(p:vec2f,t:f32,c:vec3f) -> vec3f {
     let base = smoothstep(.074,.36,c.g);
     return vec3f(.42,.91,1.)*base*shine*.49*smoothstep(0.,25.,h);
 }
-fn nod(seconds:f32,start:f32,hold:f32) -> f32 {
-    let s = seconds-start;
-    return smoothstep(0.,1.35,s)*(1.-smoothstep(hold,hold+2.1,s));
+fn gesture(s:f32) -> f32 {
+    return .59*smoothstep(3.35,5.25,s)-1.51*smoothstep(5.71,7.44,s)
+        +.18*smoothstep(7.43,8.36,s)+.74*smoothstep(9.3,11.91,s)
+        +.35*(smoothstep(14.85,16.33,s)-smoothstep(16.6,18.86,s));
 }
-fn diner(p:vec2f,t:f32) -> vec2f {
-    let seconds = t*20.;
-    let lean = nod(seconds,2.9,2.05)+.72*nod(seconds,12.1,2.85)-.33*nod(seconds,7.6,1.52);
-    let breath = sin(t*tau*4.)+.32*sin(t*tau*7.);
-    let collar = min(850.,max(844.-1.21*(p.x-1752.),820.-.51*(p.x-1772.)));
-    let neck = 1.-smoothstep(collar-14.,collar+1.,p.y);
-    let grip = 1.-smoothstep(817.,834.,p.y)*(1.-smoothstep(1731.,1737.,p.x));
-    let weight = neck*grip*smoothstep(1694.,1719.,p.x)*smoothstep(747.,768.,p.y)*(1.-smoothstep(1801.,1820.,p.x));
-    let arm = p-vec2f(1773,824);
-    let angle = .125*lean+.014*breath;
+fn diner(p:vec2f,t:f32,uv:vec2f,size:vec2f) -> vec3f {
+    let scale = select(1.,.911111,size.x<3500.);
+    let lean = gesture(t*20.);
+    let follow = gesture(t*20.-.24);
+    let breath = sin(t*tau*4.)+.24*sin(t*tau*7.);
+    let torso = smoothstep(1710.,1743.,p.x)*smoothstep(750.,780.,p.y)
+        *max(1.-smoothstep(823.,837.,p.y),smoothstep(1732.,1748.,p.x))
+        *(1.-smoothstep(1830.,1920.,p.x))*(1.-smoothstep(822.,940.,p.y));
+    let shift = vec2f(1.37*follow,.54*breath-.58*follow)*torso;
     let noodles = bell((p.x-1700.)/5.)*smoothstep(854.,858.,p.y)*(1.-smoothstep(858.,863.,p.y));
     let sway = .62*sin(t*tau*9.)+.36*lean;
-    return vec2f(noodles*sway,0.)+weight*(vec2f(-arm.y,arm.x)*sin(angle)+arm*(cos(angle)-1.)+
-        vec2f(2.6*lean,-4.1*lean+.95*breath));
+    let body = textureSampleLevel(plate,linear,uv+(shift+vec2f(noodles*sway,0.))*scale/size,0).rgb;
+    let local = uv*size+shift*scale-select(vec2f(1696,744),vec2f(1307,925),size.x<3500.);
+    let extent = vec2f(textureDimensions(head));
+    if any(local<vec2f(1.)) || any(local>=extent-1.) { return body; }
+    let visible = textureSampleLevel(head,linear,local/extent,0).a;
+    let pivot = p+shift-vec2f(1772,819);
+    let angle = .101*lean+.004*breath;
+    let turn = vec2f(-pivot.y,pivot.x)*sin(angle)+pivot*(cos(angle)-1.);
+    let face = textureSampleLevel(head,linear,(local+turn*scale)/extent,0).rgb;
+    return mix(body,face,visible);
 }
 fn lamp(p:vec2f,t:f32,c:vec3f) -> vec3f {
     let q = p-vec2f(1351,314);
@@ -169,11 +178,10 @@ fn violet(p:vec2f,t:f32,c:vec3f) -> vec3f {
     let p = select(uv*size,(uv*size-vec2f(-237.36,247.8))/.911111,size.x<3500.);
     let t = fract(scene.frame.z/20.);
     let m = textureSampleLevel(masks,linear,uv,0);
-    var paint = uv;
-    if p.x>1685. && p.x<1820. && p.y>747. && p.y<863. {
-        paint += diner(p,t)*select(1.,.911111,size.x<3500.)/size;
+    var c = textureSampleLevel(plate,linear,uv,0).rgb;
+    if p.x>1685. && p.x<1920. && p.y>747. && p.y<940. {
+        c = diner(p,t,uv,size);
     }
-    var c = textureSampleLevel(plate,linear,paint,0).rgb;
     if m.g>0. { c += m.g*cascade(p,t,c); }
     if m.a+m.b>0. {
         let wave = flow(p/vec2f(33,4),vec2f(1.7,6.),t*5.);

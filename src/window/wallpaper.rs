@@ -95,7 +95,7 @@ fn load_scene(path: &Path) -> anyhow::Result<Frame> {
                 WarmReboot | Soundings => &["plate.png", "noise.png"],
                 BorrowedDreams => &["base.jpg", "noise.png", "flow.png"],
                 JellyfishPortholeStudy => &["plate.png", "layers.png"],
-                RainHourAtTheNoodleStop => &["plate.png", "mask.png", "grain.png"],
+                RainHourAtTheNoodleStop => &["plate.png", "mask.png", "grain.png", "head.png"],
                 AirshipGondolaAurora => &["base.jpg", "fields.png", "sky.png"],
                 LofiCorgiFiresideCabin => &["base.jpg", "masks.png", "noise.png"],
             };
