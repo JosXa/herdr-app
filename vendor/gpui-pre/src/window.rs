@@ -1958,20 +1958,7 @@ impl Window {
             let mut cx = cx.to_async();
             move |active| {
                 handle
-                    .update(&mut cx, |_, window, cx| {
-                        window.active.set(active);
-                        window.modifiers = window.platform_window.modifiers();
-                        window.capslock = window.platform_window.capslock();
-                        window
-                            .activation_observers
-                            .clone()
-                            .retain(&(), |callback| callback(window, cx));
-
-                        window.bounds_changed(cx);
-                        window.refresh();
-
-                        SystemWindowTabController::update_last_active(cx, window.handle.id);
-                    })
+                    .update(&mut cx, |_, window, cx| window.driver_set_active(active, cx))
                     .log_err();
             }
         }));
@@ -3946,6 +3933,22 @@ impl Window {
     /// The focus handles that registered a text input handler in the last frame.
     pub fn driver_text_inputs(&self) -> &[FocusId] {
         &self.rendered_frame.driver_text_inputs
+    }
+
+    /// Marks the window active or inactive and notifies activation observers, as the platform
+    /// does when the window gains or loses focus, without asking the platform to move focus.
+    pub fn driver_set_active(&mut self, active: bool, cx: &mut App) {
+        self.active.set(active);
+        self.modifiers = self.platform_window.modifiers();
+        self.capslock = self.platform_window.capslock();
+        self.activation_observers
+            .clone()
+            .retain(&(), |callback| callback(self, cx));
+
+        self.bounds_changed(cx);
+        self.refresh();
+
+        SystemWindowTabController::update_last_active(cx, self.handle.id);
     }
 
     pub(crate) fn driver_push_node(
