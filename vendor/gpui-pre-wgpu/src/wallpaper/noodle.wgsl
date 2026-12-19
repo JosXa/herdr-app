@@ -128,7 +128,9 @@ fn diner(p:vec2f,t:f32) -> vec2f {
     let weight = neck*grip*smoothstep(1694.,1719.,p.x)*smoothstep(747.,768.,p.y)*(1.-smoothstep(1801.,1820.,p.x));
     let arm = p-vec2f(1773,824);
     let angle = .125*lean+.014*breath;
-    return weight*(vec2f(-arm.y,arm.x)*sin(angle)+arm*(cos(angle)-1.)+
+    let noodles = bell((p.x-1700.)/5.)*smoothstep(854.,858.,p.y)*(1.-smoothstep(858.,863.,p.y));
+    let sway = .62*sin(t*tau*9.)+.36*lean;
+    return vec2f(noodles*sway,0.)+weight*(vec2f(-arm.y,arm.x)*sin(angle)+arm*(cos(angle)-1.)+
         vec2f(2.6*lean,-4.1*lean+.95*breath));
 }
 fn lamp(p:vec2f,t:f32,c:vec3f) -> vec3f {
@@ -158,7 +160,7 @@ fn violet(p:vec2f,t:f32,c:vec3f) -> vec3f {
     let neon = smoothstep(.018,.18,min(c.r,c.b)-c.g);
     let wave = sin(t*tau*6.-q.x*.024)+.54*sin(t*tau*13.+q.x*.081);
     let halo = bell(q.x/87.)*bell(y/15.);
-    return vec3f(1.,.35,.86)*wave*(.235*strip*neon+.034*halo);
+    return c*(.155*wave*strip*neon)+vec3f(.94,.29,1.)*(.029*halo*max(wave,0.));
 }
 @fragment fn frag(@builtin(position) coord:vec4f) -> @location(0) vec4f {
     if any(coord.xy<scene.clip.xy) || any(coord.xy>=scene.clip.zw) { discard; }
@@ -168,7 +170,7 @@ fn violet(p:vec2f,t:f32,c:vec3f) -> vec3f {
     let t = fract(scene.frame.z/20.);
     let m = textureSampleLevel(masks,linear,uv,0);
     var paint = uv;
-    if p.x>1694. && p.x<1820. && p.y>747. && p.y<853. {
+    if p.x>1685. && p.x<1820. && p.y>747. && p.y<863. {
         paint += diner(p,t)*select(1.,.911111,size.x<3500.)/size;
     }
     var c = textureSampleLevel(plate,linear,paint,0).rgb;
