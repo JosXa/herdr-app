@@ -97,7 +97,7 @@ fn load_scene(path: &Path) -> anyhow::Result<Frame> {
                 JellyfishPortholeStudy => &["plate.png", "layers.png"],
                 RainHourAtTheNoodleStop => &["plate.png", "mask.png", "grain.png", "head.png"],
                 AirshipGondolaAurora => &["base.jpg", "fields.png", "sky.png"],
-                LofiCorgiFiresideCabin => &["base.jpg", "masks.png", "noise.png"],
+                LofiCorgiFiresideCabin => &["base.jpg", "masks.png", "noise.png", "ears.png"],
             };
             let layers = suffixes
                 .iter()

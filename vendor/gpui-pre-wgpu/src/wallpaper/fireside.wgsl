@@ -4,6 +4,7 @@ struct Scene { frame: vec4f, bounds: vec4f, clip: vec4f }
 @group(0) @binding(2) var plate: texture_2d<f32>;
 @group(0) @binding(3) var masks: texture_2d<f32>;
 @group(0) @binding(4) var randoms: texture_2d<f32>;
+@group(0) @binding(5) var ears: texture_2d<f32>;
 const tau = 6.28318530718;
 
 @vertex fn vert(@builtin(vertex_index) n:u32) -> @builtin(position) vec4f {
@@ -107,6 +108,28 @@ fn candle(p:vec2f,d:vec2f,k:f32,s:f32,c:vec3f) -> vec3f {
     let color = mix(c,painting(p+k*tip*vec2f(lean,-3.3*heat)),edge);
     return color+vec3f(.09,.062,.025)*heat*glow((d+vec2f(0,14))/vec2f(57,61))*color.r;
 }
+fn flick(t:f32) -> f32 {
+    return smoothstep(0.,.145,t)-1.24*smoothstep(.145,.36,t)+.24*smoothstep(.36,.59,t);
+}
+fn ear(p:vec2f,offset:vec2f,wide:bool,time:f32,still:vec3f) -> vec3f {
+    let far = p.x > select(1860.,2160.,wide);
+    let nearRoot = select(vec2f(1791,1510),vec2f(2098,1277),wide);
+    let farRoot = select(vec2f(1914,1510),vec2f(2212,1280),wide);
+    let root = select(nearRoot,farRoot,far);
+    let d = p-root;
+    let height = select(-d.y,d.x*.71-d.y*.71,far);
+    let flex = smoothstep(0.,42.,height);
+    let left = flick(time-2.8)+.39*flick(time-3.24)+.58*flick(time-14.19);
+    let right = .57*flick(time-2.96)+flick(time-13.98)+.27*flick(time-14.42);
+    let angle = select(.128*left,-.155*right,far)*flex;
+    if abs(angle)<.00001 { return still; }
+    let q = root + d*cos(angle) + vec2f(-d.y,d.x)*sin(angle);
+    let size = vec2f(textureDimensions(ears));
+    let backdrop = textureSampleLevel(ears,linear,offset/size,0);
+    let coverage = textureSampleLevel(ears,linear,clamp(offset+q-p,vec2f(.5),size-.5)/size,0).a;
+    let moved = mix(backdrop.rgb,painting(q),coverage);
+    return mix(still,moved,smoothstep(0.,1.4,length(q-p)));
+}
 @fragment fn frag(@builtin(position) coord:vec4f) -> @location(0) vec4f {
     if any(coord.xy<scene.clip.xy) || any(coord.xy>=scene.clip.zw) { discard; }
     let extent = vec2f(textureDimensions(plate));
@@ -116,6 +139,10 @@ fn candle(p:vec2f,d:vec2f,k:f32,s:f32,c:vec3f) -> vec3f {
     let s = t*tau;
     let m = textureSampleLevel(masks,linear,p/extent,0).rgb;
     var c = painting(p);
+    let offset = p-select(vec2f(1726,1398),vec2f(2032,1176),wide);
+    if all(offset>=vec2f(0)) && all(offset<vec2f(textureDimensions(ears))) {
+        c = ear(p,offset,wide,t*20.,c);
+    }
     if m.r>0. {
         let sky = 1.-smoothstep(223.,335.,p.y);
         let star = smoothstep(.47,.95,c.b)*sky;
@@ -123,10 +150,10 @@ fn candle(p:vec2f,d:vec2f,k:f32,s:f32,c:vec3f) -> vec3f {
         c += m.r*(vec3f(.68,.85,1.)*snowfall(p,t)+star*shimmer*.21);
     }
     if m.g>0. {
-        let phase = s*5.+.16*sin(s)+.087*sin(2.*s);
-        let lungs = .5-.5*cos(phase+.29*(1.-cos(phase)));
-        let lift = lungs*lungs*(3.25+.32*sin(2.*s));
-        c = painting(p+vec2f(0,m.g*lift));
+        let phase = fract(5.*t+.038*sin(s)+.023*sin(2.*s));
+        let breath = smoothstep(0.,.354,phase)-smoothstep(.354,.916,phase);
+        let lift = breath*(5.9+.52*sin(2.*s))*select(1.16,1.,wide);
+        c = painting(p+vec2f(.21,1.)*m.g*lift);
     }
     let k = select(1.15,1.,wide);
     let d = (p-select(vec2f(2831,1169),vec2f(3051,993),wide))/k;
