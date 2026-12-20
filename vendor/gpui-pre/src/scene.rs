@@ -797,6 +797,35 @@ pub enum WallpaperEffect {
     RainHourAtTheNoodleStop,
     AirshipGondolaAurora,
     LofiCorgiFiresideCabin,
+    #[serde(untagged)]
+    Painting(WallpaperPainting),
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Copy, Clone, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+#[allow(missing_docs)]
+pub enum WallpaperPainting {
+    CicadaSummerGlassChimes,
+    LofiFoxAndTheKiln,
+    CormorantFireOnTheRiver,
+    AsteroidDryDock,
+    KitekeepersAboveTheClouds,
+    BackwaterBathhouse,
+    MoonCalfAtTheFord,
+    LofiTapeDeckAtTheTreeline,
+    TyphoonAtTheReefHotel,
+    CaravanOfTheLanternSnails,
+    LighthouseAmongTheCloudroots,
+    DriftingIntoTheLagoon,
+    MoonbowAtTheFalls,
+    LaundromatAtTheForestRoad,
+    SleepingMountainWhale,
+    TheLastSeatToOrbit,
+    GlowwormPunt,
+    TheHushedCourt,
+    TheSandfall,
+    WhereTheMistBegins,
 }
 
 #[cfg(target_os = "linux")]

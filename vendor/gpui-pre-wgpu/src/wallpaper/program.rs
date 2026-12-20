@@ -66,6 +66,41 @@ impl Program {
             RainHourAtTheNoodleStop => include_wgsl!("noodle.wgsl"),
             AirshipGondolaAurora => include_wgsl!("aurora.wgsl"),
             LofiCorgiFiresideCabin => include_wgsl!("fireside.wgsl"),
+            Painting(painting) => {
+                use gpui::WallpaperPainting::*;
+                let snippet = match painting {
+                    CicadaSummerGlassChimes => include_str!("cicada-summer-glass-chimes.wgsl"),
+                    LofiFoxAndTheKiln => include_str!("lofi-fox-and-the-kiln.wgsl"),
+                    CormorantFireOnTheRiver => include_str!("cormorant-fire-on-the-river.wgsl"),
+                    AsteroidDryDock => include_str!("asteroid-dry-dock.wgsl"),
+                    KitekeepersAboveTheClouds => include_str!("kitekeepers-above-the-clouds.wgsl"),
+                    BackwaterBathhouse => include_str!("backwater-bathhouse.wgsl"),
+                    MoonCalfAtTheFord => include_str!("moon-calf-at-the-ford.wgsl"),
+                    LofiTapeDeckAtTheTreeline => {
+                        include_str!("lofi-tape-deck-at-the-treeline.wgsl")
+                    }
+                    TyphoonAtTheReefHotel => include_str!("typhoon-at-the-reef-hotel.wgsl"),
+                    CaravanOfTheLanternSnails => include_str!("caravan-of-the-lantern-snails.wgsl"),
+                    LighthouseAmongTheCloudroots => {
+                        include_str!("lighthouse-among-the-cloudroots.wgsl")
+                    }
+                    DriftingIntoTheLagoon => include_str!("drifting-into-the-lagoon.wgsl"),
+                    MoonbowAtTheFalls => include_str!("moonbow-at-the-falls.wgsl"),
+                    LaundromatAtTheForestRoad => include_str!("laundromat-at-the-forest-road.wgsl"),
+                    SleepingMountainWhale => include_str!("sleeping-mountain-whale.wgsl"),
+                    TheLastSeatToOrbit => include_str!("the-last-seat-to-orbit.wgsl"),
+                    GlowwormPunt => include_str!("glowworm-punt.wgsl"),
+                    TheHushedCourt => include_str!("the-hushed-court.wgsl"),
+                    TheSandfall => include_str!("the-sandfall.wgsl"),
+                    WhereTheMistBegins => include_str!("where-the-mist-begins.wgsl"),
+                };
+                ShaderModuleDescriptor {
+                    label: Some("wallpaper painting"),
+                    source: ShaderSource::Wgsl(
+                        [include_str!("common.wgsl"), snippet].concat().into(),
+                    ),
+                }
+            }
         });
         let layers: Vec<_> = scene
             .layers
@@ -176,9 +211,10 @@ impl Program {
             | RainHourAtTheNoodleStop
             | LofiCorgiFiresideCabin
             | AirshipGondolaAurora
+            | Painting(_)
             | JellyfishPortholeStudy => {
                 let filter = match kind {
-                    AirshipGondolaAurora | JellyfishPortholeStudy => linear,
+                    AirshipGondolaAurora | JellyfishPortholeStudy | Painting(_) => linear,
                     _ => tiled,
                 };
                 let mut resources = vec![clock, filter];
@@ -231,7 +267,7 @@ impl Program {
         let seconds = elapsed
             % match program.kind {
                 MidnightKoi => 28.,
-                WarmReboot | Soundings | AirshipGondolaAurora => 24.,
+                WarmReboot | Soundings | AirshipGondolaAurora | Painting(_) => 24.,
                 BorrowedDreams
                 | JellyfishPortholeStudy
                 | RainHourAtTheNoodleStop

@@ -671,6 +671,7 @@ The main ones:
   A root image ending in `.mp4` loops silently at 12 fps with 39% brightness via ffmpeg and ffprobe.
   Linux prefers a matching `.scene.json` with `.base.jpg`, `.plants.png`, `.motion.png` and `.light.png` for live GPU animation. A particle list uses a wind map; an object with `particles` and `cutouts` uses `.plants.png` as an atlas of pivoted layers. Reduced motion uses the preview.
   For a 3D wallpaper use `opaque` (solid vertex count) and `period` (seconds) in `.scene.json` with `.mesh`, `.surface.jpg` and `.plate.jpg` beside the clip.
+  For a built-in `WallpaperPainting`, put `{"program":"<stem>","anchor":0.5}` in `<stem>.scene.json` beside each crop's clip. Supply `.base.jpg`, `.field.png`, `.layer.png` and `.detail.png` with that stem. The base sets the aspect ratio. Keep all PNG channels even where alpha is zero.
   The built-in `program` values `warm-reboot`, `soundings` and `midnight-koi` share textures from `ultrawide/` across both crops. Set `anchor` from 0 (left) to 1 (right) to frame the subject.
   Refresh holds the previous frame until the replacement loads. An optional full-brightness `<stem>.first.jpg` beside the resolved clip displays during decoder startup or reduced motion. A dimmed `.jpg` beside the configured path serves as a fallback.
   `layout.resize {id, px | weight}`, `layout.select {stack, child}`, `layout.set {layout}`

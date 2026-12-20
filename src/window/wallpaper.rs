@@ -98,6 +98,7 @@ fn load_scene(path: &Path) -> anyhow::Result<Frame> {
                 RainHourAtTheNoodleStop => &["plate.png", "mask.png", "grain.png", "head.png"],
                 AirshipGondolaAurora => &["base.jpg", "fields.png", "sky.png"],
                 LofiCorgiFiresideCabin => &["base.jpg", "masks.png", "noise.png", "ears.png"],
+                Painting(_) => &["base.jpg", "field.png", "layer.png", "detail.png"],
             };
             let layers = suffixes
                 .iter()
@@ -109,6 +110,11 @@ fn load_scene(path: &Path) -> anyhow::Result<Frame> {
             if program == BorrowedDreams {
                 anyhow::ensure!(layers[2].dimensions() == (2800, 900));
             }
+            let dimensions = match program {
+                Painting(_) => [layers[0].width(), layers[0].height()],
+                _ if wide => [3840, 1616],
+                _ => [3024, 1968],
+            };
             return Ok(Frame::Shader(Arc::new(WallpaperScene {
                 layers,
                 mesh: None,
@@ -117,7 +123,7 @@ fn load_scene(path: &Path) -> anyhow::Result<Frame> {
                 program: Some(WallpaperProgram {
                     kind: program,
                     anchor,
-                    dimensions: if wide { [3840, 1616] } else { [3024, 1968] },
+                    dimensions,
                 }),
                 started: Instant::now(),
             })));
