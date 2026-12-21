@@ -9,15 +9,10 @@ fn washerFrame(p: vec2f, i: f32) -> vec3f {
 }
 
 fn shadeRadius(y: f32) -> f32 {
-    var ys=array<f32,12>(-60.,23.,25.,27.,37.,42.,50.,60.,72.,85.,97.,110.);
-    var rs=array<f32,12>(17.,17.,28.,31.5,32.5,42.,57.,68.,78.5,87.,93.5,98.5);
-    var r=17.;
-    for (var i=0u;i<11u;i++) {
-        if y>=ys[i] && y<=ys[i+1u] {
-            r=mix(rs[i],rs[i+1u],(y-ys[i])/(ys[i+1u]-ys[i]));
-        }
-    }
-    return r;
+    let neck = saturate((vec4f(y)-vec4f(23,25,27,37))/vec4f(2,2,10,5));
+    let bell = saturate((vec4f(y)-vec4f(42,50,60,72))/vec4f(8,10,12,13));
+    let rim = saturate((vec2f(y)-vec2f(85,97))/vec2f(12,13));
+    return 17. + dot(neck,vec4f(11,3.5,1,9.5)) + dot(bell,vec4f(15,11,10.5,8.5)) + dot(rim,vec2f(6.5,5));
 }
 
 fn swingAngles(seconds: f32) -> vec2f {
