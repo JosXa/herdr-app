@@ -237,12 +237,13 @@ impl Wallpaper {
         let playback = cx.spawn_in(window, async move |this, cx| {
             let mut received = false;
             while let Ok(frame) = frames.recv().await {
-                received = true;
-                while cx.update(|window, _| !window.is_visible()).unwrap_or(false) {
+                let pause_video = !cfg!(target_os = "macos") || (received && matches!(frame, Frame::Video(_)));
+                while pause_video && cx.update(|window, _| !window.is_visible()).unwrap_or(false) {
                     cx.background_executor()
                         .timer(Duration::from_millis(500))
                         .await;
                 }
+                received = true;
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
                 let shader = matches!(frame, Frame::Shader(_));
                 let next = Instant::now() + Duration::from_secs_f64(1.0 / 12.0);
