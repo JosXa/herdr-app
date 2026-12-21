@@ -2,8 +2,101 @@
 #![allow(clippy::disallowed_methods, reason = "build scripts are exempt")]
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    wallpapers();
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     apple_build::run();
+}
+
+#[cfg(target_os = "macos")]
+fn wallpapers() {
+    use naga::{back::msl, front::wgsl, valid};
+    use std::{env, fs, path::Path};
+    let root = Path::new("../gpui-pre-wgpu/src");
+    let dir = root.join("wallpaper");
+    let out = std::path::PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    println!("cargo:rerun-if-changed={}", dir.display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        root.join("wallpaper.wgsl").display()
+    );
+    let common = fs::read_to_string(dir.join("common.wgsl")).unwrap();
+    let mut shaders = String::from("match kind {\n");
+    let files = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .chain([root.join("wallpaper.wgsl")]);
+    for path in files {
+        if path.extension().is_none_or(|ext| ext != "wgsl") {
+            continue;
+        }
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        if matches!(name, "common" | "diorama") {
+            continue;
+        }
+        let mut source = fs::read_to_string(&path).unwrap();
+        let variant = match name {
+            "wallpaper" => "None".to_string(),
+            "bath" => "Some(WarmReboot)".into(),
+            "soundings" => "Some(Soundings)".into(),
+            "medusa" => "Some(JellyfishPortholeStudy)".into(),
+            "pond" => "Some(MidnightKoi)".into(),
+            "fireside" => "Some(LofiCorgiFiresideCabin)".into(),
+            "aurora" => "Some(AirshipGondolaAurora)".into(),
+            "noodle" => "Some(RainHourAtTheNoodleStop)".into(),
+            "borrowed-dreams" => "Some(BorrowedDreams)".into(),
+            _ => {
+                source.insert_str(0, &common);
+                let painting = name
+                    .split('-')
+                    .map(|word| word[..1].to_uppercase() + &word[1..])
+                    .collect::<String>();
+                format!("Some(Painting(gpui::WallpaperPainting::{painting}))")
+            }
+        };
+        let module = wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let info =
+            valid::Validator::new(valid::ValidationFlags::all(), msl::supported_capabilities())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let mut resources = msl::EntryPointResources::default();
+        for (_, var) in module.global_variables.iter() {
+            let Some(binding) = var.binding else { continue };
+            let slot = binding.binding as u8;
+            let mut target = msl::BindTarget::default();
+            match module.types[var.ty].inner {
+                naga::TypeInner::Image { .. } => target.texture = Some(slot),
+                naga::TypeInner::Sampler { .. } => {
+                    target.sampler = Some(msl::BindSamplerTarget::Resource(slot))
+                }
+                _ => target.buffer = Some(slot),
+            }
+            resources.resources.insert(binding, target);
+        }
+        let options = msl::Options {
+            lang_version: (2, 4),
+            fake_missing_bindings: false,
+            per_entry_point_map: module
+                .entry_points
+                .iter()
+                .map(|ep| (ep.name.clone(), resources.clone()))
+                .collect(),
+            ..Default::default()
+        };
+        let (metal, translation) =
+            msl::write_string(&module, &info, &options, &Default::default()).unwrap();
+        let entries: Vec<_> = translation
+            .entry_point_names
+            .into_iter()
+            .map(Result::unwrap)
+            .collect();
+        fs::write(out.join(format!("{name}.metal")), metal).unwrap();
+        shaders.push_str(&format!(
+            "{variant} => (include_str!(\"{name}.metal\"), &{entries:?}[..]),\n"
+        ));
+    }
+    shaders.push('}');
+    fs::write(out.join("wallpapers.rs"), shaders).unwrap();
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]

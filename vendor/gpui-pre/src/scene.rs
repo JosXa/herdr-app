@@ -763,7 +763,7 @@ impl From<PolychromeSprite> for Primitive {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug)]
 #[allow(missing_docs)]
 pub struct WallpaperScene {
@@ -775,7 +775,7 @@ pub struct WallpaperScene {
     pub started: std::time::Instant,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug)]
 #[allow(missing_docs)]
 pub struct WallpaperProgram {
@@ -784,7 +784,7 @@ pub struct WallpaperProgram {
     pub anchor: f32,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Copy, Clone, serde::Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 #[allow(missing_docs)]
@@ -801,7 +801,7 @@ pub enum WallpaperEffect {
     Painting(WallpaperPainting),
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug, Copy, Clone, serde::Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 #[allow(missing_docs)]
@@ -828,7 +828,7 @@ pub enum WallpaperPainting {
     WhereTheMistBegins,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 impl WallpaperEffect {
     #[allow(missing_docs)]
     pub fn shared_canvas(self) -> bool {
@@ -836,13 +836,22 @@ impl WallpaperEffect {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[derive(Debug)]
 #[allow(missing_docs)]
 pub struct WallpaperMesh {
     pub vertices: Vec<u8>,
     pub opaque: u32,
     pub period: f64,
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[derive(Clone, Debug)]
+#[allow(missing_docs)]
+pub enum AppleSurface {
+    Video(core_video::pixel_buffer::CVPixelBuffer),
+    #[cfg(target_os = "macos")]
+    Wallpaper(std::sync::Arc<WallpaperScene>),
 }
 
 #[derive(Clone, Debug)]
@@ -852,7 +861,7 @@ pub struct PaintSurface {
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
-    pub image_buffer: core_video::pixel_buffer::CVPixelBuffer,
+    pub source: AppleSurface,
     #[cfg(target_os = "linux")]
     pub wallpaper: std::sync::Arc<WallpaperScene>,
 }

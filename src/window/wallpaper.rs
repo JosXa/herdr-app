@@ -52,11 +52,11 @@ pub(super) fn sync(
 #[derive(Clone)]
 enum Frame {
     Video(Arc<RenderImage>),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     Shader(Arc<WallpaperScene>),
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn load_scene(path: &Path) -> anyhow::Result<Frame> {
     #[derive(serde::Deserialize)]
     #[serde(untagged)]
@@ -134,6 +134,7 @@ fn load_scene(path: &Path) -> anyhow::Result<Frame> {
             (particles, cutouts, None)
         }
         SceneData::Mesh { opaque, period } => {
+            anyhow::ensure!(cfg!(target_os = "linux"), "mesh requires the video fallback");
             let vertices = std::fs::read(path.with_extension("mesh"))?;
             anyhow::ensure!(period > 0. && opaque > 0 && opaque % 3 == 0);
             anyhow::ensure!(vertices.len() % 144 == 0 && vertices.len() / 48 >= opaque as usize);
@@ -211,7 +212,7 @@ impl Wallpaper {
                     return;
                 }
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             if !still && path.with_extension("scene.json").is_file() {
                 match load_scene(&path) {
                     Ok(scene) => {
@@ -242,7 +243,7 @@ impl Wallpaper {
                         .timer(Duration::from_millis(500))
                         .await;
                 }
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 let shader = matches!(frame, Frame::Shader(_));
                 let next = Instant::now() + Duration::from_secs_f64(1.0 / 12.0);
                 if this
@@ -258,13 +259,19 @@ impl Wallpaper {
                 {
                     break;
                 }
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
                 if shader {
                     let _ = this.update_in(cx, |this, window, _| {
                         if let Some(Frame::Video(old)) = this.retiring.take() {
                             let _ = window.drop_image(old);
                         }
                     });
+                    #[cfg(target_os = "macos")]
+                    {
+                        let _ = cx.update(|window, _| animate(this, window));
+                        return;
+                    }
+                    #[cfg(target_os = "linux")]
                     loop {
                         let Ok(rate) = cx.update(|window, cx| {
                             if !window.is_visible() || cx.reduce_motion() {
@@ -310,6 +317,18 @@ impl Wallpaper {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn animate(wallpaper: WeakEntity<Wallpaper>, window: &Window) {
+    window.on_next_frame(move |window, cx| {
+        if wallpaper.upgrade().is_some() && !cx.reduce_motion() {
+            if window.is_visible() {
+                window.request_wallpaper_frame();
+            }
+            animate(wallpaper, window);
+        }
+    });
+}
+
 impl Render for Wallpaper {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let layer = div()
@@ -319,7 +338,7 @@ impl Render for Wallpaper {
             .size_full()
             .overflow_hidden();
         let fit = self.fit;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if let Some(Frame::Shader(scene)) = self.frame.clone() {
             let (dimensions, anchor) = scene.program.as_ref().map_or(
                 ([scene.layers[0].width(), scene.layers[0].height()], 0.5),

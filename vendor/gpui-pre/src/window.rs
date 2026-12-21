@@ -5270,11 +5270,11 @@ impl Window {
             order: 0,
             bounds,
             content_mask,
-            image_buffer,
+            source: crate::AppleSurface::Video(image_buffer),
         });
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[allow(missing_docs)]
     pub fn paint_wallpaper(&mut self, bounds: Bounds<Pixels>, wallpaper: Arc<crate::WallpaperScene>) {
         self.invalidator.debug_assert_paint();
@@ -5284,11 +5284,14 @@ impl Window {
             order: 0,
             bounds,
             content_mask,
+            #[cfg(target_os = "linux")]
             wallpaper,
+            #[cfg(target_os = "macos")]
+            source: crate::AppleSurface::Wallpaper(wallpaper),
         });
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[allow(missing_docs)]
     pub fn request_wallpaper_frame(&self) {
         self.needs_present.set(true);
