@@ -593,7 +593,13 @@ impl AppWindow {
             place_write: None,
         };
         w._focus_lost = Some(cx.on_focus_lost(window, |this, window, cx| this.restore_focus(window, cx)));
-        w._keyboard_activation = Some(cx.observe_window_activation(window, |this, window, cx| this.publish_keyboard_terminal(window, cx)));
+        if cfg!(target_os = "macos") {
+            window.on_next_frame(|window, _| crate::place::restore_fullscreen(window));
+        }
+        w._keyboard_activation = Some(cx.observe_window_activation(window, |this, window, cx| {
+            crate::place::restore_fullscreen(window);
+            this.publish_keyboard_terminal(window, cx);
+        }));
         w._place = Some(cx.observe_window_bounds(window, |this, window, cx| {
             if let Some(t) = crate::place::changed(window, cx) {
                 this.place_write = Some(t);
@@ -5695,6 +5701,42 @@ mod tests {
         let (view, cx) = cx.add_window_view(|window, cx| super::AppWindow::new(crate::hc::offline(), requests, window, cx));
         assert_eq!(view.update(cx, |this, _| this.layout_name.clone()), "test");
         (view, cx)
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn restoring_fullscreen_waits_for_activation() {
+        in_own_process("restore_fullscreen");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[gpui::test]
+    fn restore_fullscreen(cx: &mut gpui::TestAppContext) {
+        use serde_json::json;
+        if !running_alone("restore_fullscreen") {
+            return;
+        }
+        let home = crate::mods::app_dir();
+        std::fs::create_dir_all(&home).unwrap();
+        let file = home.join("window.json");
+        let saved = json!({"state":"fullscreen", "bounds":[25.0, 50.0, 800.0, 600.0]});
+        std::fs::write(&file, saved.to_string()).unwrap();
+        let (bounds, _) = cx.update(|cx| crate::place::initial(cx));
+        assert!(matches!(bounds, gpui::WindowBounds::Windowed(_)));
+        let (_, cx) = open_window(cx, "unused", "", json!({"id":"main", "type":"block", "content":{"tab":"active"}}));
+        cx.deactivate_window();
+        cx.update(|window, cx| crate::place::save(window, cx));
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&std::fs::read(file).unwrap()).unwrap(), saved);
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        cx.update(|window, _| {
+            assert!(window.is_fullscreen());
+            window.toggle_fullscreen();
+        });
+        cx.deactivate_window();
+        cx.update(|window, _| window.activate_window());
+        cx.run_until_parked();
+        cx.update(|window, _| assert!(!window.is_fullscreen()));
     }
 
     #[test]

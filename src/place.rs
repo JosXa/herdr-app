@@ -2,7 +2,7 @@
 //! was maximized or full screen. Kept in `window.json` so the next start opens
 //! it the same way.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -35,6 +35,7 @@ pub struct Place {
 thread_local! {
     /// The place now, as last seen; written to disk once it settles.
     static NOW: RefCell<Option<Place>> = RefCell::new(load());
+    static FULLSCREEN_PENDING: Cell<bool> = const { Cell::new(false) };
 }
 
 fn path() -> PathBuf {
@@ -68,13 +69,26 @@ pub fn initial(cx: &App) -> (WindowBounds, Option<DisplayId>) {
     let wb = match p.state {
         State::Windowed => WindowBounds::Windowed(bounds),
         State::Maximized => WindowBounds::Maximized(bounds),
+        State::Fullscreen if cfg!(target_os = "macos") => {
+            FULLSCREEN_PENDING.set(true);
+            WindowBounds::Windowed(bounds)
+        }
         State::Fullscreen => WindowBounds::Fullscreen(bounds),
     };
     (wb, display.map(|d| d.id()))
 }
 
+pub fn restore_fullscreen(window: &Window) {
+    if window.is_window_active() && FULLSCREEN_PENDING.replace(false) && !window.is_fullscreen() {
+        window.toggle_fullscreen();
+    }
+}
+
 /// Notes where the window is now; the place to write if it changed.
 fn note(window: &Window, cx: &App) -> Option<Place> {
+    if FULLSCREEN_PENDING.get() {
+        return None;
+    }
     let (state, b): (State, Bounds<Pixels>) = match window.inner_window_bounds() {
         WindowBounds::Windowed(b) => (State::Windowed, b),
         WindowBounds::Maximized(b) => (State::Maximized, b),
