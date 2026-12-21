@@ -763,6 +763,88 @@ impl From<PolychromeSprite> for Primitive {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+#[allow(missing_docs)]
+pub struct WallpaperScene {
+    pub layers: Vec<image::RgbaImage>,
+    pub mesh: Option<WallpaperMesh>,
+    pub program: Option<WallpaperProgram>,
+    pub particles: Vec<[f32; 4]>,
+    pub cutouts: Vec<[[f32; 4]; 3]>,
+    pub started: std::time::Instant,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+#[allow(missing_docs)]
+pub struct WallpaperProgram {
+    pub kind: WallpaperEffect,
+    pub dimensions: [u32; 2],
+    pub anchor: f32,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Copy, Clone, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+#[allow(missing_docs)]
+pub enum WallpaperEffect {
+    WarmReboot,
+    Soundings,
+    MidnightKoi,
+    BorrowedDreams,
+    JellyfishPortholeStudy,
+    RainHourAtTheNoodleStop,
+    AirshipGondolaAurora,
+    LofiCorgiFiresideCabin,
+    #[serde(untagged)]
+    Painting(WallpaperPainting),
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug, Copy, Clone, serde::Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+#[allow(missing_docs)]
+pub enum WallpaperPainting {
+    CicadaSummerGlassChimes,
+    LofiFoxAndTheKiln,
+    CormorantFireOnTheRiver,
+    AsteroidDryDock,
+    KitekeepersAboveTheClouds,
+    BackwaterBathhouse,
+    MoonCalfAtTheFord,
+    LofiTapeDeckAtTheTreeline,
+    TyphoonAtTheReefHotel,
+    CaravanOfTheLanternSnails,
+    LighthouseAmongTheCloudroots,
+    DriftingIntoTheLagoon,
+    MoonbowAtTheFalls,
+    LaundromatAtTheForestRoad,
+    SleepingMountainWhale,
+    TheLastSeatToOrbit,
+    GlowwormPunt,
+    TheHushedCourt,
+    TheSandfall,
+    WhereTheMistBegins,
+}
+
+#[cfg(target_os = "linux")]
+impl WallpaperEffect {
+    #[allow(missing_docs)]
+    pub fn shared_canvas(self) -> bool {
+        matches!(self, Self::WarmReboot | Self::Soundings | Self::MidnightKoi)
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+#[allow(missing_docs)]
+pub struct WallpaperMesh {
+    pub vertices: Vec<u8>,
+    pub opaque: u32,
+    pub period: f64,
+}
+
 #[derive(Clone, Debug)]
 #[allow(missing_docs)]
 pub struct PaintSurface {
@@ -771,6 +853,8 @@ pub struct PaintSurface {
     pub content_mask: ContentMask<ScaledPixels>,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     pub image_buffer: core_video::pixel_buffer::CVPixelBuffer,
+    #[cfg(target_os = "linux")]
+    pub wallpaper: std::sync::Arc<WallpaperScene>,
 }
 
 impl From<PaintSurface> for Primitive {

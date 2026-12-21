@@ -1958,20 +1958,7 @@ impl Window {
             let mut cx = cx.to_async();
             move |active| {
                 handle
-                    .update(&mut cx, |_, window, cx| {
-                        window.active.set(active);
-                        window.modifiers = window.platform_window.modifiers();
-                        window.capslock = window.platform_window.capslock();
-                        window
-                            .activation_observers
-                            .clone()
-                            .retain(&(), |callback| callback(window, cx));
-
-                        window.bounds_changed(cx);
-                        window.refresh();
-
-                        SystemWindowTabController::update_last_active(cx, window.handle.id);
-                    })
+                    .update(&mut cx, |_, window, cx| window.driver_set_active(active, cx))
                     .log_err();
             }
         }));
@@ -3948,6 +3935,22 @@ impl Window {
         &self.rendered_frame.driver_text_inputs
     }
 
+    /// Marks the window active or inactive and notifies activation observers, as the platform
+    /// does when the window gains or loses focus, without asking the platform to move focus.
+    pub fn driver_set_active(&mut self, active: bool, cx: &mut App) {
+        self.active.set(active);
+        self.modifiers = self.platform_window.modifiers();
+        self.capslock = self.platform_window.capslock();
+        self.activation_observers
+            .clone()
+            .retain(&(), |callback| callback(self, cx));
+
+        self.bounds_changed(cx);
+        self.refresh();
+
+        SystemWindowTabController::update_last_active(cx, self.handle.id);
+    }
+
     pub(crate) fn driver_push_node(
         &mut self,
         bounds: Bounds<Pixels>,
@@ -5269,6 +5272,28 @@ impl Window {
             content_mask,
             image_buffer,
         });
+    }
+
+    #[cfg(target_os = "linux")]
+    #[allow(missing_docs)]
+    pub fn paint_wallpaper(&mut self, bounds: Bounds<Pixels>, wallpaper: Arc<crate::WallpaperScene>) {
+        self.invalidator.debug_assert_paint();
+        let bounds = self.snap_bounds(bounds);
+        let content_mask = self.snapped_content_mask();
+        self.next_frame.scene.insert_primitive(crate::PaintSurface {
+            order: 0,
+            bounds,
+            content_mask,
+            wallpaper,
+        });
+    }
+
+    #[cfg(target_os = "linux")]
+    #[allow(missing_docs)]
+    pub fn request_wallpaper_frame(&self) {
+        self.needs_present.set(true);
+        self.platform_window.schedule_frame();
+        self.invalidator.wake_platform();
     }
 
     /// Removes an image from the sprite atlas.

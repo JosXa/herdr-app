@@ -211,6 +211,8 @@ impl WgpuResources {
 }
 
 struct WgpuRendererCore {
+    #[cfg(target_os = "linux")]
+    wallpaper: Option<crate::wallpaper::Wallpaper>,
     resources: WgpuResources,
     atlas: Arc<WgpuAtlas>,
     path_globals_offset: u64,
@@ -1534,6 +1536,8 @@ impl WgpuRendererCore {
             },
             atlas,
             path_globals_offset,
+            #[cfg(target_os = "linux")]
+            wallpaper: None,
             gamma_offset,
             instance_data_capacity,
             max_instance_data_size,
@@ -1613,6 +1617,16 @@ impl WgpuRendererCore {
 
         self.atlas.before_frame();
         self.ensure_intermediate_textures(size);
+        #[cfg(target_os = "linux")]
+        if let Some(surface) = scene.surfaces.first() {
+            self.wallpaper
+                .get_or_insert_with(|| {
+                    crate::wallpaper::Wallpaper::new(&self.resources.device, self.target_format)
+                })
+                .prepare(&self.resources.device, &self.resources.queue, surface, size);
+        } else {
+            self.wallpaper = None;
+        }
 
         let gamma_params = GammaParams {
             gamma_ratios: self.rendering_params.gamma_ratios,
@@ -1683,18 +1697,23 @@ impl WgpuRendererCore {
                     label: Some("main_encoder"),
                 });
 
+        #[cfg(target_os = "linux")]
+        if let Some(wallpaper) = &self.wallpaper {
+            wallpaper.prepare_layers(&mut encoder);
+        }
         {
+            let main_pass = |load| wgpu::RenderPassColorAttachment {
+                view: frame_view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load,
+                    store: wgpu::StoreOp::Store,
+                },
+                depth_slice: None,
+            };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: frame_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(clear_color),
-                        store: wgpu::StoreOp::Store,
-                    },
-                    depth_slice: None,
-                })],
+                color_attachments: &[Some(main_pass(wgpu::LoadOp::Clear(clear_color)))],
                 depth_stencil_attachment: None,
                 ..Default::default()
             });
@@ -1728,15 +1747,7 @@ impl WgpuRendererCore {
 
                         pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                             label: Some("main_pass_continued"),
-                            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                                view: frame_view,
-                                resolve_target: None,
-                                ops: wgpu::Operations {
-                                    load: wgpu::LoadOp::Load,
-                                    store: wgpu::StoreOp::Store,
-                                },
-                                depth_slice: None,
-                            })],
+                            color_attachments: &[Some(main_pass(wgpu::LoadOp::Load))],
                             depth_stencil_attachment: None,
                             ..Default::default()
                         });
@@ -1787,9 +1798,23 @@ impl WgpuRendererCore {
                             &mut pass,
                         )?;
                     }
-                    // Surfaces are macOS-only for video playback and are not
-                    // implemented by the WGPU renderer.
-                    PrimitiveBatch::Surfaces(_surfaces) => {}
+                    PrimitiveBatch::Surfaces(_) =>
+                    {
+                        #[cfg(target_os = "linux")]
+                        if let Some(wallpaper) = &self.wallpaper {
+                            if wallpaper.has_depth() {
+                                drop(pass);
+                                wallpaper.draw_mesh(&mut encoder, frame_view);
+                                pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                                    label: Some("main_pass_continued"),
+                                    color_attachments: &[Some(main_pass(wgpu::LoadOp::Load))],
+                                    ..Default::default()
+                                });
+                            } else {
+                                wallpaper.draw(&mut pass);
+                            }
+                        }
+                    }
                 }
             }
         }

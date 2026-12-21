@@ -669,7 +669,11 @@ The main ones:
 - Layout: `layout.switch {name?}`, `layout.toggle {id}`, `layout.show {id}`, `layout.hide {id}`,
   `layout.refresh_background` reloads the configured root image after its file changes, preserving layout and focus.
   A root image ending in `.mp4` loops silently at 12 fps with 39% brightness via ffmpeg and ffprobe.
-  Supply a dimmed `.jpg` beside it with the same stem for startup, reduced motion and unavailable video.
+  Linux prefers a matching `.scene.json` with `.base.jpg`, `.plants.png`, `.motion.png` and `.light.png` for live GPU animation. A particle list uses a wind map; an object with `particles` and `cutouts` uses `.plants.png` as an atlas of pivoted layers. Reduced motion uses the preview.
+  For a 3D wallpaper use `opaque` (solid vertex count) and `period` (seconds) in `.scene.json` with `.mesh`, `.surface.jpg` and `.plate.jpg` beside the clip.
+  For a built-in `WallpaperPainting`, put `{"program":"<stem>","anchor":0.5}` in `<stem>.scene.json` beside each crop's clip. Supply `.base.jpg`, `.field.png`, `.layer.png` and `.detail.png` with that stem. The base sets the aspect ratio. Keep all PNG channels even where alpha is zero.
+  The built-in `program` values `warm-reboot`, `soundings` and `midnight-koi` share textures from `ultrawide/` across both crops. Set `anchor` from 0 (left) to 1 (right) to frame the subject.
+  Refresh holds the previous frame until the replacement loads. An optional full-brightness `<stem>.first.jpg` beside the resolved clip displays during decoder startup or reduced motion. A dimmed `.jpg` beside the configured path serves as a fallback.
   `layout.resize {id, px | weight}`, `layout.select {stack, child}`, `layout.set {layout}`
   (personal tree edits; on shipped layouts only click/look fields change),
   `layout.reset {name?}` (reset a shipped layout and its clicks),
