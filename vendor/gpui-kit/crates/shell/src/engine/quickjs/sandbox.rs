@@ -436,7 +436,7 @@ struct Budgets {
 impl Default for Budgets {
     fn default() -> Self {
         Self {
-            render: Duration::from_millis(50),
+            render: Duration::from_millis(250),
             event: Duration::from_millis(500),
             detached: Duration::from_secs(5),
         }
@@ -490,9 +490,27 @@ enum ExecutionWindow {
     Detached(u64),
 }
 
+#[cfg(unix)]
+fn thread_cpu_time() -> Duration {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) };
+    Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
+}
+
+#[cfg(not(unix))]
+fn thread_cpu_time() -> Duration {
+    thread_local! {
+        static STARTED: Instant = Instant::now();
+    }
+    STARTED.with(Instant::elapsed)
+}
+
 fn deadline(budgets: Budgets) -> impl FnMut() -> bool + 'static {
     let mut window = None;
-    let mut started = Instant::now();
+    let mut started = thread_cpu_time();
 
     move || {
         if scope::current_application_generation()
@@ -507,7 +525,7 @@ fn deadline(budgets: Budgets) -> impl FnMut() -> bool + 'static {
         };
         if window != Some(current) {
             window = Some(current);
-            started = Instant::now();
+            started = thread_cpu_time();
         }
 
         let budget = match scope::current_phase() {
@@ -516,7 +534,7 @@ fn deadline(budgets: Budgets) -> impl FnMut() -> bool + 'static {
             None => budgets.detached,
         };
 
-        started.elapsed() > budget
+        thread_cpu_time().saturating_sub(started) > budget
     }
 }
 
@@ -805,6 +823,24 @@ mod tests {
                 })
                 .expect("each detached evaluation should receive a fresh budget");
         }
+    }
+
+    #[test]
+    fn waiting_for_the_cpu_does_not_spend_the_budget() {
+        let runtime = interrupting_runtime(Duration::from_millis(200));
+        let context = JsContext::full(&runtime).unwrap();
+
+        context
+            .with(|ctx| {
+                ctx.globals().set(
+                    "wait",
+                    Func::from(|| std::thread::sleep(Duration::from_millis(400))),
+                )?;
+                ctx.eval::<(), _>(
+                    "for (let i = 0; i < 50000; i++) {} wait(); for (let i = 0; i < 50000; i++) {}",
+                )
+            })
+            .expect("time spent off the CPU should not count against the script");
     }
 
     /// §19.3 requires this to be measured rather than assumed: if a script could
