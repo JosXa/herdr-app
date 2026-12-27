@@ -2883,7 +2883,7 @@ impl AppWindow {
             if !args.is_object() { args = json!({}); }
             args["machine"] = json!(machine);
         }
-        if matches!(name, "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "space.from" | "pane.move" | "pane.split" | "pane.close" | "pane.swap" | "pane.sidebar.open" | "pane.sidebar.close" | "pane.sidebar.toggle" | "terminal.keep" | "terminal.park") {
+        if matches!(name, "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "space.from" | "pane.move" | "pane.split" | "pane.close" | "pane.swap" | "pane.resize" | "pane.sidebar.open" | "pane.sidebar.close" | "pane.sidebar.toggle" | "terminal.keep" | "terminal.park") {
             let node = ["id", "space", "pane", "tab"].into_iter().find_map(|k| Self::arg(&args, k));
             let target = node.and_then(|id| self.model.space(id).or_else(|| self.model.space_of(id))).or_else(|| self.model.active_space());
             let machine = if name == "space.new" { Self::arg(&args, "machine") }
@@ -3149,15 +3149,16 @@ impl AppWindow {
                 self.space_groups = groups.iter().filter_map(|(space, group)| Some((space.clone(), group.as_str()?.to_owned()))).collect();
                 return;
             }
-            "pane.go" | "pane.swap" => {
+            "pane.go" | "pane.swap" | "pane.resize" => {
                 let dir = Self::arg(a, "direction").unwrap_or_default();
                 if !matches!(dir, "left" | "right" | "up" | "down") {
                     return self.fail(format!("{name} direction is left, right, up or down, not {dir:?}"));
                 }
-                if name == "pane.go" {
-                    return self.go(dir, window, cx);
+                match name {
+                    "pane.go" => return self.go(dir, window, cx),
+                    "pane.resize" => return self.resize_pane(dir, window, cx),
+                    _ => self.swap_pane(dir),
                 }
-                self.swap_pane(dir);
             }
             // ---- terminals
             "terminal.open" => {
@@ -4947,7 +4948,7 @@ fn terminal_block<'a>(chrome: &'a Node, focused: Option<&str>) -> Option<&'a Nod
 fn needs_model_pane(name: &str, args: &Value) -> bool {
     match name {
         "pane.split" | "pane.close" | "pane.zoom" | "terminal.show" => AppWindow::arg(args, "pane").is_none(),
-        "pane.go" | "pane.swap" | "pane.next" | "pane.prev" => true,
+        "pane.go" | "pane.swap" | "pane.resize" | "pane.next" | "pane.prev" => true,
         "terminal.open" | "terminal.keep" => matches!(AppWindow::arg(args, "place"), Some("right" | "down")),
         _ => false,
     }

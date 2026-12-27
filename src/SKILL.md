@@ -16,6 +16,8 @@ Focus growth changes this screen's proportions without changing shared sizes.
 `tab.focus_grow {id?, enabled?, suspended?, force?}` and global `settings.json`
 `focus_grow` default on. Suspension overrides force. Manual proportions hold until
 another pane is selected or growth is explicitly enabled or forced.
+Use `pane.resize {direction}` to move a divider left, right, up or down.
+Like dragging a divider, this leaves focus growth on if it was already on.
 Cooperating TUIs use the completed-frame protocol in the home guide.
 
 ## Inspect before acting

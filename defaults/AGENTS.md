@@ -128,7 +128,7 @@ the highlighted line shows where it will land.
   boolean, or recalculate with `force: true`. Suspension takes priority over force.
   Disabling keeps the current proportions; enabling recalculates immediately.
   Separator dragging keeps the manual proportions until a different pane is selected
-  or growth is explicitly enabled or forced. `layout.resize` has the same behavior.
+  or growth is explicitly enabled or forced. `pane.resize` and `layout.resize` work the same way.
   Zoomed tabs and tabs with one pane keep their normal geometry. Sidebar, dialog,
   float and peek focus retain the selected pane's proportions. Tab preferences
   stay in this screen's `view.json`.
@@ -627,6 +627,10 @@ The main ones:
   `pane.go` also reaches visible mods whose `mod.json` says `"focusable": true`, and
   starts from that mod while it holds the keyboard.
   `pane.swap` uses geometry only. Focus history lasts until the window closes.
+  `pane.resize {direction}` moves the nearest divider left, right, up or down.
+  It uses the next visible sibling or, for the last pane, the previous one.
+  Each step transfers up to 4% of their combined weight, leaving at least 10%
+  on the shrinking side. Zoomed tabs and fixed pixel sizes stay unchanged.
   `pane.sidebar.open`, `pane.sidebar.close`, `pane.sidebar.toggle` and
   `pane.sidebar.focus` manage a pane's own sidebar (see Pane sidebars).
   `pane.focus {terminal}` prefers the first visible layout terminal block showing that
