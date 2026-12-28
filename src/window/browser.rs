@@ -1,10 +1,16 @@
+mod corner;
+
+use self::corner::Corner;
 use super::*;
+use crate::layout::Edge;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use rustix::process::{Pid, Signal, kill_process_group};
 use std::os::unix::{fs::PermissionsExt, process::CommandExt};
 use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
+use x11rb::protocol::damage::{self, ConnectionExt as _};
 use x11rb::protocol::shape::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
     Allow, AtomEnum, ButtonIndex, ClipOrdering, ConfigureWindowAux, ConnectionExt as _,
@@ -118,6 +124,7 @@ impl Drop for Process {
 
 enum Notice {
     Ready(Surface),
+    CornerChanged,
     Click,
     Closed,
     Failed(String),
@@ -186,6 +193,7 @@ impl Browser {
                         };
                         match event {
                             Notice::Ready(surface) => browser.view = Some(Rc::new(surface)),
+                            Notice::CornerChanged => {}
                             Notice::Click => {
                                 if this.focused_pane.as_ref() != Some(&pane)
                                     || this.focused_block.is_some()
@@ -251,7 +259,13 @@ impl Browser {
         }
     }
 
-    pub(super) fn render(&self, cx: &mut Context<AppWindow>, pane: String) -> AnyElement {
+    pub(super) fn render(
+        &self,
+        cx: &mut Context<AppWindow>,
+        pane: String,
+        side: Edge,
+        corner: pane_sidebar::BottomCorner,
+    ) -> AnyElement {
         let Some(surface) = self.view.clone() else {
             let mut message = div()
                 .size_full()
@@ -286,7 +300,7 @@ impl Browser {
                 let visible = bounds.intersect(&hitbox.content_mask.bounds);
                 let scale = w.scale_factor();
                 let frame = rectangle(visible, scale);
-                let holes = w
+                let mut holes: Vec<_> = w
                     .occlusions_above(hitbox.id)
                     .filter_map(|b| {
                         let clip = b.intersect(&visible);
@@ -299,6 +313,11 @@ impl Browser {
                         Some(r)
                     })
                     .collect();
+                surface
+                    .corner
+                    .lock()
+                    .unwrap()
+                    .paint(w, &mut holes, frame, side, corner);
                 if let Err(error) = surface.place(frame, holes) {
                     tracing::warn!("Chromium layout: {error}");
                 }
@@ -326,6 +345,7 @@ struct Surface {
     parent: u32,
     container: u32,
     child: u32,
+    corner: Arc<Mutex<Corner>>,
     placement: RefCell<Option<(Rectangle, Vec<Rectangle>)>>,
 }
 
@@ -344,6 +364,7 @@ impl Surface {
 
     fn hide(&self) {
         if self.placement.take().is_some() {
+            *self.corner.lock().unwrap() = Corner::default();
             self.return_keyboard();
             let _ = self.connection.unmap_window(self.container);
             let _ = self.connection.flush();
@@ -502,12 +523,18 @@ fn watch(parent: u32, pid: u32, send: &async_channel::Sender<Notice>) -> anyhow:
         )?
         .check()?;
     }
-    c.flush()?;
+    c.shape_select_input(container, true)?;
+    c.damage_query_version(1, 1)?.reply()?;
+    let damage = c.generate_id()?;
+    c.damage_create(damage, child, damage::ReportLevel::NON_EMPTY)?
+        .check()?;
+    let corner = Arc::new(Mutex::new(Corner::default()));
     let surface = Surface {
         connection: c.clone(),
         parent,
         container,
         child,
+        corner: corner.clone(),
         placement: RefCell::default(),
     };
     if send.send_blocking(Notice::Ready(surface)).is_err() {
@@ -515,6 +542,11 @@ fn watch(parent: u32, pid: u32, send: &async_channel::Sender<Notice>) -> anyhow:
     }
     loop {
         match c.wait_for_event()? {
+            Event::DamageNotify(_) => {
+                c.damage_subtract(damage, NONE, NONE)?;
+                c.flush()?;
+            }
+            Event::ShapeNotify(e) if e.shaped => {}
             Event::ButtonPress(e) => {
                 c.set_input_focus(InputFocus::PARENT, child, e.time)?;
                 c.allow_events(Allow::REPLAY_POINTER, e.time)?;
@@ -522,12 +554,17 @@ fn watch(parent: u32, pid: u32, send: &async_channel::Sender<Notice>) -> anyhow:
                 if send.send_blocking(Notice::Click).is_err() {
                     break;
                 }
+                continue;
             }
             Event::DestroyNotify(e) if e.window == child || e.window == container => {
                 let _ = send.send_blocking(Notice::Closed);
                 break;
             }
-            _ => {}
+            _ => continue,
+        }
+        if Corner::refresh(&corner, &c, child) && send.send_blocking(Notice::CornerChanged).is_err()
+        {
+            break;
         }
     }
     Ok(())

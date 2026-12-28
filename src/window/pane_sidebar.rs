@@ -14,6 +14,12 @@ const PANE_MIN: f32 = 80.0;
 
 const BROWSER_LIMIT: f32 = 0.84;
 
+#[derive(Clone, Copy, Default)]
+pub(super) struct BottomCorner {
+    pub radius: Pixels,
+    pub border: Pixels,
+}
+
 fn browser_shown(s: &crate::layout::Sidebar) -> bool {
     s.stack.active_child().is_some_and(|t| matches!(t.content(), Some(Content::Mod { name, .. }) if name == "chromium"))
 }
@@ -249,19 +255,23 @@ impl AppWindow {
     }
 
     /// The block's own element with its open sidebar beside it.
-    pub(super) fn with_sidebar(&self, n: &Node, inner: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn with_sidebar(&self, n: &Node, inner: AnyElement, corner: BottomCorner, cx: &mut Context<Self>) -> AnyElement {
         let Some(s) = n.sidebar.as_deref().filter(|s| s.shown()) else { return inner };
         let zoom = settings::zoom();
         let main = div().flex_1().min_w_0().h_full().flex().child(inner);
-        let body = if self.sidebar_menu.as_deref() == Some(n.id.as_str()) { self.sidebar_picker(&n.id, cx) } else { self.sidebar_body(n, cx) };
+        let picker = self.sidebar_menu.as_deref() == Some(n.id.as_str());
+        let body = if picker { self.sidebar_picker(&n.id, cx) } else { self.sidebar_body(n, s, corner, cx) };
+        let bottom_radius = (corner.radius - corner.border).max(px(0.0));
         let side = div()
             .flex_none()
             .w(px(s.px() * zoom))
             .when(browser_shown(s), |side| side.max_w(relative(BROWSER_LIMIT)))
+            .when(s.side == Edge::Left, |side| side.rounded_bl(bottom_radius))
+            .when(s.side == Edge::Right, |side| side.rounded_br(bottom_radius))
             .h_full()
             .flex()
             .flex_col()
-            .bg(c("surface"))
+            .when(picker || !browser_shown(s), |side| side.bg(c("surface")))
             .child(div().flex_none().h(settings::z(HEADER)).w_full().flex().child(self.sidebar_header(n, cx)))
             .child(div().flex_1().min_h_0().flex().child(body));
         let line = self.sidebar_divider(&n.id, cx);
@@ -270,12 +280,12 @@ impl AppWindow {
         row.into_any_element()
     }
 
-    fn sidebar_body(&self, n: &Node, cx: &mut Context<Self>) -> AnyElement {
-        let Some(tab) = n.sidebar.as_ref().and_then(|s| s.stack.active_child()) else { return div().into_any_element() };
+    fn sidebar_body(&self, n: &Node, s: &crate::layout::Sidebar, corner: BottomCorner, cx: &mut Context<Self>) -> AnyElement {
+        let Some(tab) = s.stack.active_child() else { return div().into_any_element() };
         let slot = sidebar_slot(&n.id, &tab.id);
         let body = if matches!(tab.content(), Some(Content::Mod { name, .. }) if name == "chromium") {
             #[cfg(target_os = "linux")]
-            let browser = self.browsers.get(&n.id).map(|b| b.render(cx, n.id.clone()));
+            let browser = self.browsers.get(&n.id).map(|b| b.render(cx, n.id.clone(), s.side, corner));
             #[cfg(not(target_os = "linux"))]
             let browser: Option<AnyElement> = None;
             browser.unwrap_or_else(|| div().child("Chromium requires X11 on Linux").into_any_element())
@@ -311,6 +321,7 @@ impl AppWindow {
             div().id(SharedString::from(id)).w(settings::z(26.0)).h_full().flex().items_center().justify_center().text_color(c("muted")).hover(|d| d.text_color(c("foreground")).bg(c("raised"))).child(label)
         };
         self.tab_strip(tabs, cx)
+            .when(browser_shown(s), |row| row.bg(c("background")))
             .child(div().flex_1())
             .when(addable, |d| {
                 let pane = pane.clone();
