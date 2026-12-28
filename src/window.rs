@@ -4257,6 +4257,12 @@ impl AppWindow {
             el = el.border(settings::z(l.width)).border_color(c(&l.color));
         }
         el = shadow(el, f.shadow.as_deref());
+        let bottom_radius = if f.header.as_ref().is_some_and(|h| h.bottom() && !h.hover()) {
+            px(0.0)
+        } else {
+            settings::z((f.radius.unwrap_or_default() - line.map_or(0.0, |l| l.width)).max(0.0))
+        };
+        let inner = self.with_sidebar(n, inner, bottom_radius, cx);
         let body = div().flex_1().min_h_0().flex().child(inner);
         let Some(h) = &f.header else { return el.child(body).into_any_element() };
         let head = div().flex_none().h(settings::z(pane_size::header_height(h))).w_full().flex()
@@ -4289,10 +4295,9 @@ impl AppWindow {
         let el = match &n.kind {
             Kind::Block { content } => {
                 let inner = self.render_block(n, content, focused, cx);
-                let inner = self.with_sidebar(n, inner, cx);
                 match frame.filter(|_| n.is_pane()) {
                     Some(f) => el.child(self.frame_pane(n, f, focused.contains(&n.id), inner, cx)),
-                    None => el.child(inner),
+                    None => el.child(self.with_sidebar(n, inner, px(0.0), cx)),
                 }
             }
             Kind::Row { children } | Kind::Column { children } => {

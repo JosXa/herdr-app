@@ -249,15 +249,17 @@ impl AppWindow {
     }
 
     /// The block's own element with its open sidebar beside it.
-    pub(super) fn with_sidebar(&self, n: &Node, inner: AnyElement, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn with_sidebar(&self, n: &Node, inner: AnyElement, bottom_radius: Pixels, cx: &mut Context<Self>) -> AnyElement {
         let Some(s) = n.sidebar.as_deref().filter(|s| s.shown()) else { return inner };
         let zoom = settings::zoom();
         let main = div().flex_1().min_w_0().h_full().flex().child(inner);
-        let body = if self.sidebar_menu.as_deref() == Some(n.id.as_str()) { self.sidebar_picker(&n.id, cx) } else { self.sidebar_body(n, cx) };
+        let body = if self.sidebar_menu.as_deref() == Some(n.id.as_str()) { self.sidebar_picker(&n.id, cx) } else { self.sidebar_body(n, s, bottom_radius, cx) };
         let side = div()
             .flex_none()
             .w(px(s.px() * zoom))
             .when(browser_shown(s), |side| side.max_w(relative(BROWSER_LIMIT)))
+            .when(s.side == Edge::Left, |side| side.rounded_bl(bottom_radius))
+            .when(s.side == Edge::Right, |side| side.rounded_br(bottom_radius))
             .h_full()
             .flex()
             .flex_col()
@@ -270,12 +272,12 @@ impl AppWindow {
         row.into_any_element()
     }
 
-    fn sidebar_body(&self, n: &Node, cx: &mut Context<Self>) -> AnyElement {
-        let Some(tab) = n.sidebar.as_ref().and_then(|s| s.stack.active_child()) else { return div().into_any_element() };
+    fn sidebar_body(&self, n: &Node, s: &crate::layout::Sidebar, bottom_radius: Pixels, cx: &mut Context<Self>) -> AnyElement {
+        let Some(tab) = s.stack.active_child() else { return div().into_any_element() };
         let slot = sidebar_slot(&n.id, &tab.id);
         let body = if matches!(tab.content(), Some(Content::Mod { name, .. }) if name == "chromium") {
             #[cfg(target_os = "linux")]
-            let browser = self.browsers.get(&n.id).map(|b| b.render(cx, n.id.clone()));
+            let browser = self.browsers.get(&n.id).map(|b| b.render(cx, n.id.clone(), s.side, bottom_radius));
             #[cfg(not(target_os = "linux"))]
             let browser: Option<AnyElement> = None;
             browser.unwrap_or_else(|| div().child("Chromium requires X11 on Linux").into_any_element())
@@ -311,6 +313,7 @@ impl AppWindow {
             div().id(SharedString::from(id)).w(settings::z(26.0)).h_full().flex().items_center().justify_center().text_color(c("muted")).hover(|d| d.text_color(c("foreground")).bg(c("raised"))).child(label)
         };
         self.tab_strip(tabs, cx)
+            .when(browser_shown(s), |row| row.bg(c("background")))
             .child(div().flex_1())
             .when(addable, |d| {
                 let pane = pane.clone();

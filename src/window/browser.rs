@@ -1,4 +1,5 @@
 use super::*;
+use crate::layout::Edge;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use rustix::process::{Pid, Signal, kill_process_group};
 use std::os::unix::{fs::PermissionsExt, process::CommandExt};
@@ -251,7 +252,13 @@ impl Browser {
         }
     }
 
-    pub(super) fn render(&self, cx: &mut Context<AppWindow>, pane: String) -> AnyElement {
+    pub(super) fn render(
+        &self,
+        cx: &mut Context<AppWindow>,
+        pane: String,
+        side: Edge,
+        bottom_radius: Pixels,
+    ) -> AnyElement {
         let Some(surface) = self.view.clone() else {
             let mut message = div()
                 .size_full()
@@ -286,7 +293,7 @@ impl Browser {
                 let visible = bounds.intersect(&hitbox.content_mask.bounds);
                 let scale = w.scale_factor();
                 let frame = rectangle(visible, scale);
-                let holes = w
+                let mut holes: Vec<_> = w
                     .occlusions_above(hitbox.id)
                     .filter_map(|b| {
                         let clip = b.intersect(&visible);
@@ -299,6 +306,7 @@ impl Browser {
                         Some(r)
                     })
                     .collect();
+                clip_bottom_corner(&mut holes, frame, side, f32::from(bottom_radius) * scale);
                 if let Err(error) = surface.place(frame, holes) {
                     tracing::warn!("Chromium layout: {error}");
                 }
@@ -306,6 +314,24 @@ impl Browser {
         )
         .size_full()
         .into_any_element()
+    }
+}
+
+fn clip_bottom_corner(holes: &mut Vec<Rectangle>, frame: Rectangle, side: Edge, radius: f32) {
+    let radius = radius.ceil().min(f32::from(frame.width.min(frame.height)));
+    for row in 0..radius as u16 {
+        let dy = radius - f32::from(row) - 0.5;
+        let width = (radius - (radius * radius - dy * dy).sqrt()).ceil() as u16;
+        holes.push(Rectangle {
+            x: if side == Edge::Left {
+                0
+            } else {
+                (frame.width - width) as i16
+            },
+            y: (frame.height - 1 - row) as i16,
+            width,
+            height: 1,
+        });
     }
 }
 
