@@ -6,6 +6,20 @@ maintains it.
 
 If AGENTS.local.md exists, read it too: the maintainer's local rules.
 
+## Protect Joscha's main Herdr window
+
+Test changes to startup, display backend, scaling, fonts or zoom in a separate
+hidden copy with its own home and core. Compare screenshots at the real monitor
+scale. Explain each visible side effect and get Joscha's explicit approval for
+it before installing, enabling or restarting the main instance. A feature
+request alone does not grant that approval.
+
+On Homezone the Chromium sidebar switched Herdr to XWayland. GPUI chose
+141.67% instead of Wayland's 133.33%, enlarging text by 6.25% at the same
+110% zoom. To restore native Wayland with approval, remove
+`chromium_sidebar` from the dotfiles settings template, apply the managed
+settings and run `herdr-ctrl restart --recover`. Keep the core running.
+
 ## Compatibility
 
 Preserve compatibility with released versions and installed user data.

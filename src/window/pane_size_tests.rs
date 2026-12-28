@@ -194,6 +194,56 @@ fn focus_growth_uses_render_focus_without_writing_shared_layouts() {
 }
 
 #[test]
+fn keyboard_resizing_uses_displayed_weights_until_focus_moves() {
+    in_own_process("resize_pane_command");
+}
+
+#[gpui::test]
+fn resize_pane_command(cx: &mut gpui::TestAppContext) {
+    use serde_json::json;
+    use super::pane_size::weight;
+    if !running_alone("resize_pane_command") { return; }
+    let layout = json!({"id":"context","type":"block","content":{"tab":"active"}});
+    let (view, cx) = open_window(cx, "size-probe", "export default () => null;", layout);
+    view.update_in(cx, |this, window, cx| {
+        this.model = crate::model::Model::default();
+        let mut tab = super::Tab::new("tab", "", "a", "probe-a");
+        tab.root.split("a", super::Axis::Row, crate::model::pane("b", "probe-b"), "row".into());
+        tab.root.split("b", super::Axis::Column, crate::model::pane("c", "probe-c"), "right".into());
+        tab.focus("b");
+        this.model.add_space("space", "test", "/", tab);
+        this.person.focus_grow = true;
+        this.sync(window, cx);
+    });
+    for _ in 0..2 { cx.update(|window, cx| window.draw(cx).clear(cx)); }
+    view.update_in(cx, |this, window, cx| {
+        this.documents.entry(String::new()).or_default().available = true;
+        let shown = this.grown_tab(this.model.active_tab().unwrap(), window).unwrap();
+        let share = |root: &crate::layout::Node, first: &str, second: &str| {
+            let a = weight(root.find(first).unwrap());
+            a / (a + weight(root.find(second).unwrap()))
+        };
+        let width = share(&shown, "a", "right");
+        let height = share(&shown, "b", "c");
+        let preferences = this.growth.borrow().preferences.clone();
+        let solves = this.growth.borrow().solves;
+        for dir in ["left", "left", "down"] {
+            assert_eq!(this.run_as("pane.resize", json!({"direction": dir}), true, window, cx), json!({"ok":true}));
+        }
+        let held = this.grown_tab(this.model.active_tab().unwrap(), window).unwrap();
+        assert!((share(&held, "a", "right") - (width - 0.08)).abs() < 0.0001);
+        assert!((share(&held, "b", "c") - (height + 0.04)).abs() < 0.0001);
+        assert_eq!(&this.model.active_tab().unwrap().root, held.as_ref());
+        assert_eq!(this.growth.borrow().preferences, preferences);
+        assert_eq!(this.growth.borrow().solves, solves);
+        this.model.focus_pane("c");
+        let grown = this.grown_tab(this.model.active_tab().unwrap(), window).unwrap();
+        assert!(share(&grown, "b", "c") < 0.5);
+        assert_eq!(&this.model.active_tab().unwrap().root, held.as_ref());
+    });
+}
+
+#[test]
 fn focus_growth_force_false_preserves_manual_resize() {
     in_own_process("focus_growth_force_command");
 }

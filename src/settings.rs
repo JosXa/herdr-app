@@ -376,6 +376,7 @@ fn color_value_ok(v: &str) -> bool {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Person {
+    pub chromium_sidebar: bool,
     pub focus_grow: bool,
     /// How big the whole app is drawn (1 = as designed). The zoom keys change it.
     pub zoom: f32,
@@ -484,6 +485,7 @@ fn is_true(b: &bool) -> bool {
 impl Default for Person {
     fn default() -> Self {
         Person {
+            chromium_sidebar: false,
             focus_grow: true,
             zoom: 1.0,
             sounds: Sounds::default(),

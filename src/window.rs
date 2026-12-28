@@ -10,6 +10,8 @@ mod movable;
 mod pane_drag;
 mod pane_size;
 mod pane_sidebar;
+#[cfg(target_os = "linux")]
+mod browser;
 mod focus_history;
 mod wheel_tilt;
 mod titlebar;
@@ -369,6 +371,10 @@ struct Watched {
 }
 
 pub struct AppWindow {
+    #[cfg(target_os = "linux")]
+    browser_host: Option<u32>,
+    #[cfg(target_os = "linux")]
+    browsers: HashMap<String, browser::Browser>,
     core: Arc<Core>,
     runtime: Option<Rc<ShellRuntime>>,
     chrome: Node,
@@ -504,6 +510,10 @@ impl AppWindow {
         growth.preferences = initial_view.as_ref().map(|view| view.focus_grow.clone()).unwrap_or_default();
         let restoring_history = focus_history.past.last().cloned();
         let mut w = AppWindow {
+            #[cfg(target_os = "linux")]
+            browser_host: browser::host(window).filter(|_| settings::load_person().is_ok_and(|p| p.chromium_sidebar)),
+            #[cfg(target_os = "linux")]
+            browsers: HashMap::new(),
             core,
             runtime,
             chrome: default_layout("main"),
@@ -1364,7 +1374,9 @@ impl AppWindow {
         }
     }
 
-    pub(crate) fn close_mods_now(&self, deadline: std::time::Instant, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn close_mods_now(&mut self, deadline: std::time::Instant, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "linux")]
+        self.browsers.clear();
         let Some(runtime) = &self.runtime else { return };
         mods::final_cleanup(self.core.clone(), deadline, || {
             for root in self.copies.values().filter_map(|copy| copy.root.as_ref()) {
@@ -2889,7 +2901,7 @@ impl AppWindow {
             if !args.is_object() { args = json!({}); }
             args["machine"] = json!(machine);
         }
-        if matches!(name, "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "space.from" | "pane.move" | "pane.split" | "pane.close" | "pane.swap" | "pane.sidebar.open" | "pane.sidebar.close" | "pane.sidebar.toggle" | "terminal.keep" | "terminal.park") {
+        if matches!(name, "space.new" | "space.close" | "space.rename" | "space.move" | "tab.new" | "tab.close" | "tab.rename" | "tab.move" | "space.from" | "pane.move" | "pane.split" | "pane.close" | "pane.swap" | "pane.resize" | "pane.sidebar.open" | "pane.sidebar.close" | "pane.sidebar.toggle" | "terminal.keep" | "terminal.park") {
             let node = ["id", "space", "pane", "tab"].into_iter().find_map(|k| Self::arg(&args, k));
             let target = node.and_then(|id| self.model.space(id).or_else(|| self.model.space_of(id))).or_else(|| self.model.active_space());
             let machine = if name == "space.new" { Self::arg(&args, "machine") }
@@ -3155,15 +3167,16 @@ impl AppWindow {
                 self.space_groups = groups.iter().filter_map(|(space, group)| Some((space.clone(), group.as_str()?.to_owned()))).collect();
                 return;
             }
-            "pane.go" | "pane.swap" => {
+            "pane.go" | "pane.swap" | "pane.resize" => {
                 let dir = Self::arg(a, "direction").unwrap_or_default();
                 if !matches!(dir, "left" | "right" | "up" | "down") {
                     return self.fail(format!("{name} direction is left, right, up or down, not {dir:?}"));
                 }
-                if name == "pane.go" {
-                    return self.go(dir, window, cx);
+                match name {
+                    "pane.go" => return self.go(dir, window, cx),
+                    "pane.resize" => return self.resize_pane(dir, window, cx),
+                    _ => self.swap_pane(dir),
                 }
-                self.swap_pane(dir);
             }
             // ---- terminals
             "terminal.open" => {
@@ -4033,7 +4046,12 @@ impl AppWindow {
         };
         let terminal = |pane: &str, addr: &str| {
             let rec = self.live.get(addr);
+            #[cfg(target_os = "linux")]
+            let browser = self.browsers.get(pane).and_then(browser::Browser::endpoint);
+            #[cfg(not(target_os = "linux"))]
+            let browser: Option<String> = None;
             json!({
+                "browser": browser,
                 "terminal": addr, "pane": pane, "status": m.status(addr),
                 "app": m.agents.get(addr).and_then(|a| a.app.clone()),
                 "name": rec.and_then(|r| r.get("name")).cloned(),
@@ -4953,7 +4971,7 @@ fn terminal_block<'a>(chrome: &'a Node, focused: Option<&str>) -> Option<&'a Nod
 fn needs_model_pane(name: &str, args: &Value) -> bool {
     match name {
         "pane.split" | "pane.close" | "pane.zoom" | "terminal.show" => AppWindow::arg(args, "pane").is_none(),
-        "pane.go" | "pane.swap" | "pane.next" | "pane.prev" => true,
+        "pane.go" | "pane.swap" | "pane.resize" | "pane.next" | "pane.prev" => true,
         "terminal.open" | "terminal.keep" => matches!(AppWindow::arg(args, "place"), Some("right" | "down")),
         _ => false,
     }
@@ -5171,6 +5189,8 @@ impl Render for AppWindow {
         }
         let focused = self.focused_path(window, cx);
         if let Some(tab) = self.model.active_tab() { self.grown_tab(tab, window); }
+        #[cfg(target_os = "linux")]
+        self.sync_browsers(window, cx);
         let tree = self.render_node(&self.chrome, &focused, None, cx);
         let tree = self.window_frame(tree, window, cx);
         let overlays = self.render_overlays(window.viewport_size(), cx);
@@ -5227,6 +5247,8 @@ impl Render for AppWindow {
                 }
             }))
             .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                #[cfg(target_os = "linux")]
+                for browser in this.browsers.values() { browser.return_keyboard(); }
                 this.pointer = ev.position;
                 this.restoring_history = None;
                 this.hold_growth_for_press(cx);

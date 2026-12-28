@@ -36,6 +36,18 @@ pub(super) fn weight(n: &Node) -> f32 {
     }
 }
 
+fn divider<'a>(node: &'a Node, pane: &str, axis: Axis) -> Option<(&'a Node, &'a Node)> {
+    let children = node.children();
+    let index = children.iter().position(|child| !child.hidden && child.find(pane).is_some())?;
+    let child = &children[index];
+    if let Some(pair) = divider(child, pane, axis) { return Some(pair); }
+    if node.axis() != Some(axis) || !node.resizable() { return None; }
+    if let Some(next) = children[index + 1..].iter().find(|n| !n.hidden) {
+        return Some((child, next));
+    }
+    children[..index].iter().rfind(|n| !n.hidden).map(|previous| (previous, child))
+}
+
 fn inset(size: Size<Pixels>, x: f32, y: f32) -> Size<Pixels> {
     gpui::size((size.width - px(x)).max(px(0.0)), (size.height - px(y)).max(px(0.0)))
 }
@@ -94,7 +106,7 @@ fn pane_size(n: &Node, size: Size<Pixels>, target: &str, frame: Option<&PaneFram
                 let header = frame.header.as_ref().filter(|h| !h.hover()).map_or(0.0, header_height) * zoom;
                 size = inset(size, 2.0 * border, 2.0 * border + header);
             }
-            Some(inset(size, super::pane_sidebar::taken(n) * zoom, 0.0))
+            Some(inset(size, super::pane_sidebar::taken(n, f32::from(size.width) / zoom) * zoom, 0.0))
         }
         Kind::Row { children } | Kind::Column { children } => {
             let row = n.axis() == Some(Axis::Row);
@@ -162,6 +174,29 @@ impl AppWindow {
         let grown = growth.derive(&tab.id, tab.shown(), &target, area, cell, self.person.focus_grow && self.drag.is_none() && !self.press_holds_growth, tab.zoomed.is_some());
         if growth.solves != before { crate::bench::count(&crate::bench::GROW_SOLVE); }
         Some(grown)
+    }
+
+    pub(super) fn resize_pane(&mut self, direction: &str, window: &Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.model.active_tab().filter(|tab| tab.zoomed.is_none()) else { return };
+        let Some(pane) = tab.focused_pane() else { return };
+        let axis = if matches!(direction, "left" | "right") { Axis::Row } else { Axis::Column };
+        let grown = self.grown_tab(tab, window);
+        let root = grown.as_deref().unwrap_or(&tab.root);
+        let Some((a, b)) = divider(root, &pane, axis) else { return };
+        let (shrink, grow) = if matches!(direction, "left" | "up") { (a, b) } else { (b, a) };
+        let (from, to) = (weight(shrink), weight(grow));
+        if from <= 0.0 || to <= 0.0 { return; }
+        let total = from + to;
+        let step = (total * 0.04).min(from - total * 0.1);
+        if step <= 0.0 { return; }
+
+        let mut resized = root.clone();
+        resized.find_mut(&shrink.id).unwrap().size = Some(Span::Weight { weight: from - step });
+        resized.find_mut(&grow.id).unwrap().size = Some(Span::Weight { weight: to + step });
+        self.growth.borrow_mut().manual(&tab.id, &resized, &pane);
+        let id = tab.id.clone();
+        self.model.tab_mut(&id).unwrap().root = resized;
+        cx.notify();
     }
 
     pub(super) fn hold_growth(&mut self, node: &str) {

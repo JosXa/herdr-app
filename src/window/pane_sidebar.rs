@@ -12,9 +12,16 @@ const HEADER: f32 = 30.0;
 /// The least a pane keeps when its sidebar is dragged wider.
 const PANE_MIN: f32 = 80.0;
 
-/// The width a block's open sidebar takes from it, in px at zoom 1.
-pub(super) fn taken(n: &Node) -> f32 {
-    n.sidebar.as_deref().filter(|s| s.shown()).map_or(0.0, |s| s.px() + DIVIDER)
+const BROWSER_LIMIT: f32 = 0.84;
+
+fn browser_shown(s: &crate::layout::Sidebar) -> bool {
+    s.stack.active_child().is_some_and(|t| matches!(t.content(), Some(Content::Mod { name, .. }) if name == "chromium"))
+}
+
+pub(super) fn taken(n: &Node, available: f32) -> f32 {
+    let Some(s) = n.sidebar.as_deref().filter(|s| s.shown()) else { return 0.0 };
+    let width = if browser_shown(s) { s.px().min(available * BROWSER_LIMIT) } else { s.px() };
+    width + DIVIDER
 }
 
 /// The mod copies of a block's sidebar: all its tabs, or only the one shown.
@@ -24,7 +31,7 @@ pub(super) fn sidebar_mods(n: &Node, all: bool) -> Vec<(String, Instance)> {
     let tabs: Vec<&Node> = if all { s.tabs().iter().collect() } else { s.shown().then(|| s.stack.active_child()).flatten().into_iter().collect() };
     tabs.into_iter()
         .filter_map(|t| match t.content() {
-            Some(Content::Mod { name, props }) => {
+            Some(Content::Mod { name, props }) if name != "chromium" => {
                 let mut props = if props.is_object() { props.clone() } else { json!({}) };
                 props["pane"] = json!(n.id);
                 props["terminal"] = json!(n.terminal());
@@ -103,6 +110,10 @@ impl AppWindow {
         };
         match opened {
             Ok(tab) => {
+                #[cfg(target_os = "linux")]
+                if Self::arg(a, "mod") == Some("chromium") {
+                    self.ensure_browser(&pane, window, cx);
+                }
                 let focus = a.get("focus").and_then(Value::as_bool).unwrap_or(false);
                 self.sidebar_changed(&pane, focus.then_some(tab), window, cx);
             }
@@ -113,7 +124,16 @@ impl AppWindow {
     /// Adds (or replaces) a mod tab in the pane's sidebar and shows it. A new
     /// sidebar starts as the mod.json `"sidebar"` hint says; given args win.
     fn open_sidebar_tab(&mut self, pane: &str, name: &str, a: &Value) -> Result<String, String> {
-        let hint = self.folders.get(name).ok_or_else(|| format!("no mod folder {name:?}"))?.hint.sidebar.clone().unwrap_or_default();
+        let hint = if name == "chromium" {
+            #[cfg(target_os = "linux")]
+            if self.browser_host.is_none() { return Err("Chromium requires the X11 browser sidebar".into()); }
+            if !cfg!(target_os = "linux") || Self::arg(a, "id").is_some_and(|id| id != name) {
+                return Err("Use the chromium tab on Linux".into());
+            }
+            mods::SidebarHint { title: Some("Browser".into()), px: Some(740.), min: Some(320.), ..Default::default() }
+        } else {
+            self.folders.get(name).ok_or_else(|| format!("no mod folder {name:?}"))?.hint.sidebar.clone().unwrap_or_default()
+        };
         let side = match Self::arg(a, "side") {
             None => None,
             Some("left") => Some(Edge::Left),
@@ -237,6 +257,7 @@ impl AppWindow {
         let side = div()
             .flex_none()
             .w(px(s.px() * zoom))
+            .when(browser_shown(s), |side| side.max_w(relative(BROWSER_LIMIT)))
             .h_full()
             .flex()
             .flex_col()
@@ -250,7 +271,15 @@ impl AppWindow {
     }
 
     fn sidebar_body(&self, n: &Node, cx: &mut Context<Self>) -> AnyElement {
-        let Some((slot, _)) = sidebar_mods(n, false).into_iter().next() else { return div().into_any_element() };
+        let Some(tab) = n.sidebar.as_ref().and_then(|s| s.stack.active_child()) else { return div().into_any_element() };
+        let slot = sidebar_slot(&n.id, &tab.id);
+        let body = if matches!(tab.content(), Some(Content::Mod { name, .. }) if name == "chromium") {
+            #[cfg(target_os = "linux")]
+            let browser = self.browsers.get(&n.id).map(|b| b.render(cx, n.id.clone()));
+            #[cfg(not(target_os = "linux"))]
+            let browser: Option<AnyElement> = None;
+            browser.unwrap_or_else(|| div().child("Chromium requires X11 on Linux").into_any_element())
+        } else { self.render_slot(&slot, cx) };
         let bounds_map = self.bounds.clone();
         let id = slot.clone();
         div()
@@ -258,7 +287,7 @@ impl AppWindow {
             .size_full()
             .flex()
             .child(canvas(move |b, _, _| { bounds_map.borrow_mut().insert(id, b); }, |_, _, _, _| {}).absolute().size_full())
-            .child(self.render_slot(&slot, cx))
+            .child(body)
             .into_any_element()
     }
 

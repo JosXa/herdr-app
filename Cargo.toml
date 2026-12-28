@@ -60,6 +60,10 @@ tiny-skia = { version = "=0.11.4", default-features = false, features = ["std", 
 herdr-ctrl-app = { git = "https://github.com/JosXa/herdr-ctrl", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+raw-window-handle = "0.6"
+rustix = { version = "1", features = ["process"] }
+tempfile = "3"
+x11rb = { version = "0.13", features = ["shape", "extra-traits"] }
 gpui_linux = { package = "gpui-pre-linux", version = "=0.3.8", features = ["render-to-image"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

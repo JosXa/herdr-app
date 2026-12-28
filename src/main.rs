@@ -2,6 +2,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod bench;
+#[cfg(target_os = "linux")]
+mod browser_display;
 mod commands;
 mod control;
 mod core_bin;
@@ -150,8 +152,12 @@ fn main() {
         eprintln!("herdr-app: cannot write {}: {e}", mods::app_dir().display());
     }
 
-    gpui_platform::application()
-        .with_assets(gpui_shell::AppAssets::new(mods::app_dir()))
+    let app = gpui_platform::application();
+    #[cfg(target_os = "linux")]
+    let app = if person.as_ref().is_ok_and(|p| p.chromium_sidebar) {
+        browser_display::configure(app)
+    } else { app };
+    app.with_assets(gpui_shell::AppAssets::new(mods::app_dir()))
         .run(move |cx| {
             let fonts = settings::BUNDLED_FONTS.iter().map(|f| std::borrow::Cow::Borrowed(*f)).collect();
             if let Err(e) = cx.text_system().add_fonts(fonts) {
@@ -210,7 +216,7 @@ pub fn open_main(core: std::sync::Arc<hc::Core>, requests: async_channel::Receiv
                 // macOS: always see-through, so a layout can draw its own title bar
                 // live; the app drags the window (window/titlebar.rs).
                 titlebar: Some(TitlebarOptions {
-                    title: Some("Herdr".into()),
+                    title: Some("Uhu".into()),
                     // Windows: hidden for good (it can't change live); the app draws it.
                     appears_transparent: cfg!(any(target_os = "macos", windows)),
                     traffic_light_position: cfg!(target_os = "macos").then(|| point(px(12.0), px(7.0))),

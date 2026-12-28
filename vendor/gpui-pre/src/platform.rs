@@ -192,6 +192,7 @@ pub struct GraphicalEnvironment {
     pub wayland_display: Option<OsString>,
     /// `DISPLAY`: the X11 display name.
     pub x11_display: Option<OsString>,
+    pub x11_scale_factor: Option<f32>,
     /// `XDG_RUNTIME_DIR`: the directory containing Wayland sockets.
     pub xdg_runtime_dir: Option<OsString>,
     /// `XDG_ACTIVATION_TOKEN`: lets the first window take focus on Wayland.
@@ -272,6 +273,7 @@ impl GraphicalEnvironment {
         Self {
             wayland_display: std::env::var_os("WAYLAND_DISPLAY"),
             x11_display: std::env::var_os("DISPLAY"),
+            x11_scale_factor: None,
             xdg_runtime_dir: std::env::var_os("XDG_RUNTIME_DIR"),
             activation_token: None,
         }

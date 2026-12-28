@@ -268,6 +268,7 @@ export function commands(): { name: string; args: { name: string; required: bool
  *  the system draws no window buttons, so draw them (`window.minimize`, `window.maximize`,
  *  `window.close`); on macOS the traffic lights always stay. Live. */
 export function window(): {
+  chromium: boolean;
   platform: "linux" | "macos" | "windows";
   titlebar: "system" | "none";
   buttons: boolean;
