@@ -398,7 +398,8 @@ unless `GPUI_X11_SCALE_FACTOR` overrides it. If the lookup fails, Herdr
 stays on Wayland without the sidebar. Chromium uses Herdr's display scale.
 Use `pane.sidebar.open {mod: "chromium", terminal, props: {url}}`
 for a real Chromium window with a temporary profile. The optional HTTP(S)
-URL applies at launch. Hide it to keep tabs; remove the chromium sidebar tab
+URL applies at launch. This also starts Chromium in a background pane without
+switching tabs. Hide it to keep tabs; remove the chromium sidebar tab
 to discard the session. `herdr-app ls` gives the terminal's local CDP URL
 in `browser` once ready. Use the compositor for screenshots of native children.
 

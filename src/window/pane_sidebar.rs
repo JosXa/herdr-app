@@ -110,6 +110,10 @@ impl AppWindow {
         };
         match opened {
             Ok(tab) => {
+                #[cfg(target_os = "linux")]
+                if Self::arg(a, "mod") == Some("chromium") {
+                    self.ensure_browser(&pane, window, cx);
+                }
                 let focus = a.get("focus").and_then(Value::as_bool).unwrap_or(false);
                 self.sidebar_changed(&pane, focus.then_some(tab), window, cx);
             }

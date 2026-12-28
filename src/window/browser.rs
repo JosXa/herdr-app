@@ -26,9 +26,9 @@ fn tab(node: &Node) -> bool {
 
 impl AppWindow {
     pub(super) fn sync_browsers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(parent) = self.browser_host else {
+        if self.browser_host.is_none() {
             return;
-        };
+        }
         let model = &self.model;
         self.browsers.retain(|pane, _| {
             model
@@ -53,23 +53,41 @@ impl AppWindow {
                 browser.hide();
             }
         }
-        for node in shown {
-            let pane = &node.id;
-            if self.browsers.contains_key(pane) {
-                continue;
-            }
-            let url = node
-                .sidebar
-                .as_ref()
-                .and_then(|s| s.stack.active_child())
-                .and_then(|t| match t.content() {
-                    Some(Content::Mod { props, .. }) => props.get("url")?.as_str(),
-                    _ => None,
-                })
-                .filter(|s| s.starts_with("https://") || s.starts_with("http://"));
-            let browser = Browser::launch(parent, pane.clone(), url, window, cx);
-            self.browsers.insert(pane.clone(), browser);
+        let missing: Vec<_> = shown
+            .into_iter()
+            .filter(|node| !self.browsers.contains_key(&node.id))
+            .map(|node| node.id.clone())
+            .collect();
+        for pane in missing {
+            self.ensure_browser(&pane, window, cx);
         }
+    }
+
+    pub(super) fn ensure_browser(
+        &mut self,
+        pane: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(parent) = self.browser_host else {
+            return;
+        };
+        if self.browsers.contains_key(pane) {
+            return;
+        }
+        let url = self
+            .model
+            .tab_of(pane)
+            .and_then(|t| t.root.find(pane))
+            .and_then(|n| n.sidebar.as_ref())
+            .and_then(|s| s.stack.active_child())
+            .and_then(|t| match t.content() {
+                Some(Content::Mod { props, .. }) => props.get("url")?.as_str(),
+                _ => None,
+            })
+            .filter(|s| s.starts_with("https://") || s.starts_with("http://"));
+        let browser = Browser::launch(parent, pane.to_owned(), url, window, cx);
+        self.browsers.insert(pane.to_owned(), browser);
     }
 }
 
@@ -123,7 +141,10 @@ impl Browser {
             command
                 .process_group(0)
                 .arg(format!("--user-data-dir={}", profile.path().display()))
-                .arg(format!("--force-device-scale-factor={}", window.scale_factor()))
+                .arg(format!(
+                    "--force-device-scale-factor={}",
+                    window.scale_factor()
+                ))
                 .args([
                     "--ozone-platform=x11",
                     "--no-first-run",
