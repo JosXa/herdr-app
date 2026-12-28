@@ -20,6 +20,11 @@ Use `pane.resize {direction}` to move a divider left, right, up or down.
 Like dragging a divider, this leaves focus growth on if it was already on.
 Cooperating TUIs use the completed-frame protocol in the home guide.
 
+On Linux with `chromium_sidebar` enabled, open a browser with
+`herdr-app do pane.sidebar.open --mod chromium --terminal t7`.
+The terminal's `browser` in `herdr-app ls` is its Playwright CDP endpoint.
+Closing the sidebar hides it. Closing its chromium tab discards its profile.
+
 ## Inspect before acting
 
 ```sh

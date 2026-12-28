@@ -3717,12 +3717,14 @@ dependencies = [
  "notify",
  "png 0.17.16",
  "raw-window-handle",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "skrifa 0.44.0",
  "smallvec",
  "swash",
+ "tempfile",
  "tiny-skia",
  "tracing",
  "tracing-subscriber",
@@ -3730,6 +3732,7 @@ dependencies = [
  "uds_windows",
  "windows-sys 0.61.2",
  "winresource",
+ "x11rb",
 ]
 
 [[package]]

@@ -10,6 +10,8 @@ mod movable;
 mod pane_drag;
 mod pane_size;
 mod pane_sidebar;
+#[cfg(target_os = "linux")]
+mod browser;
 mod focus_history;
 mod wheel_tilt;
 mod titlebar;
@@ -369,6 +371,10 @@ struct Watched {
 }
 
 pub struct AppWindow {
+    #[cfg(target_os = "linux")]
+    browser_host: Option<u32>,
+    #[cfg(target_os = "linux")]
+    browsers: HashMap<String, browser::Browser>,
     core: Arc<Core>,
     runtime: Option<Rc<ShellRuntime>>,
     chrome: Node,
@@ -504,6 +510,10 @@ impl AppWindow {
         growth.preferences = initial_view.as_ref().map(|view| view.focus_grow.clone()).unwrap_or_default();
         let restoring_history = focus_history.past.last().cloned();
         let mut w = AppWindow {
+            #[cfg(target_os = "linux")]
+            browser_host: browser::host(window).filter(|_| settings::load_person().is_ok_and(|p| p.chromium_sidebar)),
+            #[cfg(target_os = "linux")]
+            browsers: HashMap::new(),
             core,
             runtime,
             chrome: default_layout("main"),
@@ -1358,7 +1368,9 @@ impl AppWindow {
         }
     }
 
-    pub(crate) fn close_mods_now(&self, deadline: std::time::Instant, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn close_mods_now(&mut self, deadline: std::time::Instant, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(target_os = "linux")]
+        self.browsers.clear();
         let Some(runtime) = &self.runtime else { return };
         mods::final_cleanup(self.core.clone(), deadline, || {
             for root in self.copies.values().filter_map(|copy| copy.root.as_ref()) {
@@ -4028,7 +4040,12 @@ impl AppWindow {
         };
         let terminal = |pane: &str, addr: &str| {
             let rec = self.live.get(addr);
+            #[cfg(target_os = "linux")]
+            let browser = self.browsers.get(pane).and_then(browser::Browser::endpoint);
+            #[cfg(not(target_os = "linux"))]
+            let browser: Option<String> = None;
             json!({
+                "browser": browser,
                 "terminal": addr, "pane": pane, "status": m.status(addr),
                 "app": m.agents.get(addr).and_then(|a| a.app.clone()),
                 "name": rec.and_then(|r| r.get("name")).cloned(),
@@ -5166,6 +5183,8 @@ impl Render for AppWindow {
         }
         let focused = self.focused_path(window, cx);
         if let Some(tab) = self.model.active_tab() { self.grown_tab(tab, window); }
+        #[cfg(target_os = "linux")]
+        self.sync_browsers(window, cx);
         let tree = self.render_node(&self.chrome, &focused, None, cx);
         let tree = self.window_frame(tree, window, cx);
         let overlays = self.render_overlays(window.viewport_size(), cx);
@@ -5222,6 +5241,8 @@ impl Render for AppWindow {
                 }
             }))
             .capture_any_mouse_down(cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                #[cfg(target_os = "linux")]
+                for browser in this.browsers.values() { browser.return_keyboard(); }
                 this.pointer = ev.position;
                 this.restoring_history = None;
                 this.hold_growth_for_press(cx);

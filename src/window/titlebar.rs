@@ -77,7 +77,12 @@ impl AppWindow {
         } else {
             !cfg!(target_os = "macos") && matches!(window.window_decorations(), Decorations::Client { .. })
         };
+        #[cfg(target_os = "linux")]
+        let chromium = self.browser_host.is_some();
+        #[cfg(not(target_os = "linux"))]
+        let chromium = false;
         json!({
+            "chromium": chromium,
             "platform": platform,
             "titlebar": if self.titlebar() == Titlebar::Layout { "none" } else { "system" },
             "buttons": buttons,

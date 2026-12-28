@@ -392,6 +392,13 @@ The tab block says how each pane of the shown tab is wrapped:
 
 ### Pane sidebars
 
+On Linux, `chromium_sidebar: true` in settings.json starts Herdr on X11
+or XWayland. Use `pane.sidebar.open {mod: "chromium", terminal, props: {url}}`
+for a real Chromium window with a temporary profile. The optional HTTP(S)
+URL applies at launch. Hide it to keep tabs; remove the chromium sidebar tab
+to discard the session. `herdr-app ls` gives the terminal's local CDP URL
+in `browser` once ready. Use the compositor for screenshots of native children.
+
 A pane can carry a sidebar on its left or right edge, like the window's
 sidebar but owned by that one pane. The terminal keeps the remaining
 width, so its program sees fewer columns. Several mods share one pane's

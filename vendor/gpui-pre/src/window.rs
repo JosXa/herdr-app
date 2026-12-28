@@ -5433,6 +5433,14 @@ impl Window {
         hitbox
     }
 
+    #[allow(missing_docs)]
+    pub fn occlusions_above(&self, marker: HitboxId) -> impl Iterator<Item = Bounds<Pixels>> + '_ {
+        self.next_frame.hitboxes.iter().rev()
+            .take_while(move |h| h.id != marker)
+            .filter(|h| h.behavior == HitboxBehavior::BlockMouse)
+            .map(|h| h.bounds.intersect(&h.content_mask.bounds))
+    }
+
     /// Set a hitbox which will act as a control area of the platform window.
     ///
     /// This method should only be called as part of the paint phase of element drawing.
