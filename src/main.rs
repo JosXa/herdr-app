@@ -2,6 +2,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod bench;
+#[cfg(target_os = "linux")]
+mod browser_display;
 mod commands;
 mod control;
 mod core_bin;
@@ -152,10 +154,8 @@ fn main() {
 
     let app = gpui_platform::application();
     #[cfg(target_os = "linux")]
-    let app = if person.as_ref().is_ok_and(|p| p.chromium_sidebar) && std::env::var_os("DISPLAY").is_some() {
-        let mut env = GraphicalEnvironment::detect();
-        env.wayland_display = None;
-        app.with_windowing(WindowingRequest::Windowed(env))
+    let app = if person.as_ref().is_ok_and(|p| p.chromium_sidebar) {
+        browser_display::configure(app)
     } else { app };
     app.with_assets(gpui_shell::AppAssets::new(mods::app_dir()))
         .run(move |cx| {

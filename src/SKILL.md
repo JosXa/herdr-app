@@ -24,6 +24,8 @@ On Linux with `chromium_sidebar` enabled, open a browser with
 `herdr-app do pane.sidebar.open --mod chromium --terminal t7`.
 The terminal's `browser` in `herdr-app ls` is its Playwright CDP endpoint.
 Closing the sidebar hides it. Closing its chromium tab discards its profile.
+On Hyprland, Herdr and Chromium use the focused monitor's scale at startup.
+If scale detection fails, Herdr stays on Wayland without the sidebar.
 
 ## Inspect before acting
 

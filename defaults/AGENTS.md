@@ -393,7 +393,10 @@ The tab block says how each pane of the shown tab is wrapped:
 ### Pane sidebars
 
 On Linux, `chromium_sidebar: true` in settings.json starts Herdr on X11
-or XWayland. Use `pane.sidebar.open {mod: "chromium", terminal, props: {url}}`
+or XWayland. On Hyprland, Herdr reads the focused monitor's scale at startup
+unless `GPUI_X11_SCALE_FACTOR` overrides it. If the lookup fails, Herdr
+stays on Wayland without the sidebar. Chromium uses Herdr's display scale.
+Use `pane.sidebar.open {mod: "chromium", terminal, props: {url}}`
 for a real Chromium window with a temporary profile. The optional HTTP(S)
 URL applies at launch. Hide it to keep tabs; remove the chromium sidebar tab
 to discard the session. `herdr-app ls` gives the terminal's local CDP URL

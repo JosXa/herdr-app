@@ -123,6 +123,7 @@ impl Browser {
             command
                 .process_group(0)
                 .arg(format!("--user-data-dir={}", profile.path().display()))
+                .arg(format!("--force-device-scale-factor={}", window.scale_factor()))
                 .args([
                     "--ozone-platform=x11",
                     "--no-first-run",
