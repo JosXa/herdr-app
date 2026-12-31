@@ -3853,6 +3853,9 @@ impl AppWindow {
             if kind.modal_keys()
                 && let Some(t) = first_term.and_then(|b| self.terms.get(&b))
             {
+                if kind == OverlayKind::Dialog && spec.get("frame").and_then(Value::as_str) == Some("none") {
+                    t.view.update(cx, |view, _| view.transparent = true);
+                }
                 t.focus.focus(window, cx);
             }
         } else {
@@ -4655,6 +4658,21 @@ impl AppWindow {
                 Some(l) => self.render_node(l, &HashSet::new(), None, cx),
                 None => self.render_slot(&o.slot, cx),
             };
+            let terminal_dialog = o.bare && o.kind == OverlayKind::Dialog
+                && o.layout.as_ref().is_some_and(|node| !node.terminals().is_empty());
+            #[cfg(target_os = "linux")]
+            let content = if terminal_dialog {
+                let backdrop = canvas(
+                    |_, _, _| (),
+                    |bounds, _, window, _| window.paint_backdrop_blur(bounds),
+                );
+                div().relative().size_full()
+                    .child(backdrop.absolute().size_full())
+                    .child(content)
+                    .into_any_element()
+            } else {
+                content
+            };
             let body = div()
                 .id(SharedString::from(format!("ov-{}", o.id)))
                 .track_focus(&o.focus)
@@ -4668,13 +4686,18 @@ impl AppWindow {
                 .flex()
                 // Scroll, hover and cursor stop here, not on the pane behind.
                 .occlude()
-                .when(o.kind != OverlayKind::Window, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
+                .when(o.kind != OverlayKind::Window && !terminal_dialog, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
                 .child(content);
             match o.kind {
                 OverlayKind::Window => {
                     let set = |on: bool, v: Pixels, room: Pixels| on.then(|| v.min(room));
                     let drawn_at = Size { width: set(sized(o.size.width), w, room.width), height: set(sized(o.size.height) && !o.fit, h, room.height) };
                     out.push(self.render_window(o, body, drawn_at, viewport, pane, cx))
+                }
+                OverlayKind::Dialog if terminal_dialog => {
+                    let drawn_at = Size { width: Some(w), height: Some(h) };
+                    let floating = self.render_window(o, body, drawn_at, viewport, None, cx);
+                    out.push(div().absolute().inset_0().occlude().child(floating).into_any_element());
                 }
                 OverlayKind::Dialog => out.push(
                     div()

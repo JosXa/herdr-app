@@ -137,6 +137,8 @@ fn headless() {
         gpui_platform::current_headless_renderer,
     );
     markdown_selection_pixels(&mut cx);
+    #[cfg(target_os = "linux")]
+    backdrop_pixels(&mut cx);
     // TestPlatform uses 2x HiDPI; these physical widths force row padding.
     for width in [129., 131.] {
         let window = cx
@@ -145,6 +147,32 @@ fn headless() {
         cx.update_window(window.into(), |_, window, cx| check(window, cx))
             .unwrap();
     }
+}
+
+#[cfg(target_os = "linux")]
+fn backdrop_pixels(cx: &mut HeadlessAppContext) {
+    struct Dialog;
+    impl Render for Dialog {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().bg(rgb(0x000000))
+                .child(div().absolute().left(px(100.)).size_full().bg(rgb(0xffffff)))
+                .child(canvas(|_, _, _| (), |bounds, _, window, _| window.paint_backdrop_blur(bounds))
+                    .absolute().left(px(50.)).top(px(20.)).w(px(100.)).h(px(60.)))
+                .child(div().absolute().left(px(96.)).top(px(30.)).size(px(8.)).bg(rgb(0xff0000)))
+        }
+    }
+
+    let handle = cx.open_window(size(px(200.), px(100.)), |_, cx| cx.new(|_| Dialog)).unwrap();
+    cx.update_window(handle.into(), |_, window, cx| {
+        let _ = window.draw(cx);
+        let image = window.render_to_image().unwrap();
+        let scale = window.scale_factor();
+        let pixel = |x: f32, y: f32| image.get_pixel((x * scale) as u32, (y * scale) as u32).0;
+        assert_eq!(pixel(99., 10.), [0, 0, 0, 255]);
+        assert_eq!(pixel(101., 10.), [255; 4]);
+        assert!((60..200).contains(&pixel(100., 50.)[0]));
+        assert_eq!(pixel(100., 34.), [255, 0, 0, 255]);
+    }).unwrap();
 }
 
 #[cfg(not(windows))]

@@ -99,6 +99,7 @@ struct Grid {
 }
 
 pub struct TerminalView {
+    pub transparent: bool,
     pub address: String,
     pub title: String,
     pub ended: Option<String>,
@@ -245,6 +246,7 @@ impl TerminalView {
     /// a hidden terminal doesn't resize its program.
     pub fn attach(core: Arc<Core>, address: String, size_hint: (u16, u16), cx: &mut Context<Self>) -> Self {
         let mut view = TerminalView {
+            transparent: false,
             address: address.clone(),
             title: address.clone(),
             ended: None,
@@ -1630,7 +1632,7 @@ fn find_input_style() -> InputEditorStyle {
     }
 }
 
-fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, window: &mut Window, cx: &mut App) {
+fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, opacity: f32, window: &mut Window, cx: &mut App) {
     crate::bench::count(&crate::bench::GRID);
     let mut g = grid.borrow_mut();
     let cell = g.cell;
@@ -1678,7 +1680,7 @@ fn paint_grid(bounds: Bounds<Pixels>, grid: &Rc<RefCell<Grid>>, focused: bool, w
     let marked = g.marked.clone();
     drop(g);
 
-    window.paint_quad(fill(bounds, hsla(frame.bg).opacity(crate::settings::get().terminal_opacity)));
+    window.paint_quad(fill(bounds, hsla(frame.bg).opacity(opacity)));
     let at = |x: usize, y: usize| origin + point(cell.width * x as f32, cell.height * y as f32);
     // Edges round to device pixels, so cells side by side meet without seams.
     let snap_box = |b: Bounds<Pixels>| {
@@ -1946,6 +1948,7 @@ impl Render for TerminalView {
         self.grid.borrow_mut().link_spans = spans.unwrap_or_default();
         let grid = self.grid.clone();
         let grid_paint = self.grid.clone();
+        let opacity = if self.transparent { 0.0 } else { crate::settings::get().terminal_opacity };
         let resize_view = cx.entity().downgrade();
         let selection_view = cx.entity().downgrade();
         let (input_focus, input_view) = (self.focus.clone(), cx.entity());
@@ -1972,7 +1975,7 @@ impl Render for TerminalView {
             .size_full()
             .relative()
             // Below 1, the layout's background shows through (cells a program colors stay solid).
-            .bg(hsla(vt::theme().bg).opacity(crate::settings::get().terminal_opacity))
+            .bg(hsla(vt::theme().bg).opacity(opacity))
             .on_action(cx.listener(|this, a: &gpui_shell::action::ShellAction, window, cx| {
                 if this.find_field_focused(window, cx) {
                     let action: Option<Box<dyn gpui::Action>> = match a.id() {
@@ -2070,9 +2073,9 @@ impl Render for TerminalView {
                     },
                     move |bounds, _, window, cx| {
                         if grid_paint.borrow().vt.repaint_frozen() {
-                            window.with_content_mask(Some(ContentMask { bounds }), |window| paint_grid(bounds, &grid_paint, focused, window, cx));
+                            window.with_content_mask(Some(ContentMask { bounds }), |window| paint_grid(bounds, &grid_paint, focused, opacity, window, cx));
                         } else {
-                            paint_grid(bounds, &grid_paint, focused, window, cx);
+                            paint_grid(bounds, &grid_paint, focused, opacity, window, cx);
                         }
                         let view = selection_view.clone();
                         window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
