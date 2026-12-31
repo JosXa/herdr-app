@@ -27,10 +27,17 @@ fn reduce(input: Vertex) -> @location(0) vec4f {
 
 fn gaussian(uv: vec2f, axis: vec2f) -> vec4f {
     let step = axis / vec2f(textureDimensions(source));
-    let weights = array<f32, 6>(0.12289657, 0.21891114, 0.13788734, 0.05999250, 0.01802349, 0.00373724);
-    let offsets = array<f32, 5>(1.4645566, 3.4179095, 5.3726862, 7.3295858, 9.2891721);
+    let weights = array<f32, 13>(
+        0.053249758, 0.104168221, 0.095346078, 0.081306334,
+        0.064595116, 0.047811070, 0.032969348, 0.021180925,
+        0.012677441, 0.007069193, 0.003672475, 0.001777452,
+        0.000801468);
+    let offsets = array<f32, 12>(
+        1.4933337, 3.4844495, 5.4755750, 7.4667160,
+        9.4578779, 11.4490662, 13.4402864, 15.4315437,
+        17.4228436, 19.4141910, 21.4055910, 23.3970486);
     var color = weights[0] * textureSampleLevel(source, linear_sampler, uv, 0);
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < 12; i++) {
         let delta = step * offsets[i];
         color += weights[i + 1] * (textureSampleLevel(source, linear_sampler, uv + delta, 0)
                                + textureSampleLevel(source, linear_sampler, uv - delta, 0));
@@ -55,5 +62,7 @@ fn composite(input: Vertex) -> @location(0) vec4f {
     if length(max(edge + 10.0, vec2f(0))) > 10.0 {
         return textureLoad(source, vec2i(input.position.xy), 0);
     }
-    return textureSampleLevel(small, linear_sampler, input.uv, 0);
+    let color = textureSampleLevel(small, linear_sampler, input.uv, 0);
+    let noise = fract(52.9829189 * fract(dot(input.position.xy, vec2f(0.06711056, 0.00583715))));
+    return vec4f(color.rgb + (noise - 0.5) / 255.0, color.a);
 }

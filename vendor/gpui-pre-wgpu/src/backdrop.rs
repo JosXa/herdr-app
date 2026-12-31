@@ -26,7 +26,8 @@ impl Backdrop {
 
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, size: wgpu::Extent3d) -> Self {
         let module = device.create_shader_module(wgpu::include_wgsl!("backdrop.wgsl"));
-        let pipeline = |entry| {
+        let intermediate = wgpu::TextureFormat::Rgba16Float;
+        let pipeline = |entry, output: wgpu::TextureFormat| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: None,
@@ -39,7 +40,7 @@ impl Backdrop {
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
                     entry_point: Some(entry),
-                    targets: &[Some(format.into())],
+                    targets: &[Some(output.into())],
                     compilation_options: Default::default(),
                 }),
                 primitive: Default::default(),
@@ -49,9 +50,9 @@ impl Backdrop {
                 cache: None,
             })
         };
-        let reduce = pipeline("reduce");
-        let composite = pipeline("composite");
-        let texture = |divisor| {
+        let reduce = pipeline("reduce", intermediate);
+        let composite = pipeline("composite", format);
+        let texture = |divisor, format| {
             device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some("dialog backdrop"),
@@ -70,7 +71,7 @@ impl Backdrop {
                 })
                 .create_view(&Default::default())
         };
-        let source = texture(1);
+        let source = texture(1, format);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             min_filter: wgpu::FilterMode::Linear,
             mag_filter: wgpu::FilterMode::Linear,
@@ -78,7 +79,7 @@ impl Backdrop {
         });
         let level = |input: &wgpu::TextureView, divisor, pass: &wgpu::RenderPipeline| {
             (
-                texture(divisor),
+                texture(divisor, intermediate),
                 pass.clone(),
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("backdrop pass"),
@@ -98,8 +99,8 @@ impl Backdrop {
         };
         let quarter = level(&source, 4, &reduce);
         let eighth = level(&quarter.0, 8, &reduce);
-        let horizontal = level(&eighth.0, 8, &pipeline("horizontal"));
-        let blurred = level(&horizontal.0, 8, &pipeline("vertical"));
+        let horizontal = level(&eighth.0, 8, &pipeline("horizontal", intermediate));
+        let blurred = level(&horizontal.0, 8, &pipeline("vertical", intermediate));
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("dialog bounds"),
             size: 16,
