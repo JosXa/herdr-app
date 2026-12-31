@@ -154,8 +154,8 @@ fn backdrop_pixels(cx: &mut HeadlessAppContext) {
     struct Dialog;
     impl Render for Dialog {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().size_full().bg(rgb(0x000000))
-                .child(div().absolute().left(px(100.)).size_full().bg(rgb(0xffffff)))
+            div().size_full().bg(rgb(0x000080))
+                .child(div().absolute().left(px(100.)).size_full().bg(rgb(0xffff80)))
                 .child(canvas(|_, _, _| (), |bounds, _, window, _| window.paint_backdrop_blur(bounds))
                     .absolute().left(px(50.)).top(px(20.)).w(px(100.)).h(px(60.)))
                 .child(div().absolute().left(px(96.)).top(px(30.)).size(px(8.)).bg(rgb(0xff0000)))
@@ -168,10 +168,18 @@ fn backdrop_pixels(cx: &mut HeadlessAppContext) {
         let image = window.render_to_image().unwrap();
         let scale = window.scale_factor();
         let pixel = |x: f32, y: f32| image.get_pixel((x * scale) as u32, (y * scale) as u32).0;
-        assert_eq!(pixel(99., 10.), [0, 0, 0, 255]);
-        assert_eq!(pixel(101., 10.), [255; 4]);
+        assert_eq!(pixel(99., 10.), [0, 0, 128, 255]);
+        assert_eq!(pixel(101., 10.), [255, 255, 128, 255]);
+        assert_eq!(pixel(100., 50.)[2], 128);
         assert!((60..200).contains(&pixel(100., 50.)[0]));
         assert_eq!(pixel(100., 34.), [255, 0, 0, 255]);
+        let center = (100. * scale) as u32;
+        let intensity = |x| i32::from(image.get_pixel(x, (50. * scale) as u32)[0]);
+        for x in center - 48..center + 48 {
+            let left = intensity(x) - intensity(x - 4);
+            let right = intensity(x + 4) - intensity(x);
+            assert!((right - left).abs() <= 4, "uneven blur at {x}: {left} then {right}");
+        }
     }).unwrap();
 }
 

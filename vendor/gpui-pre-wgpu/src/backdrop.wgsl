@@ -25,6 +25,29 @@ fn reduce(input: Vertex) -> @location(0) vec4f {
         textureSample(source, linear_sampler, input.uv - offset));
 }
 
+fn gaussian(uv: vec2f, axis: vec2f) -> vec4f {
+    let step = axis / vec2f(textureDimensions(source));
+    let weights = array<f32, 6>(0.12289657, 0.21891114, 0.13788734, 0.05999250, 0.01802349, 0.00373724);
+    let offsets = array<f32, 5>(1.4645566, 3.4179095, 5.3726862, 7.3295858, 9.2891721);
+    var color = weights[0] * textureSampleLevel(source, linear_sampler, uv, 0);
+    for (var i = 0; i < 5; i++) {
+        let delta = step * offsets[i];
+        color += weights[i + 1] * (textureSampleLevel(source, linear_sampler, uv + delta, 0)
+                               + textureSampleLevel(source, linear_sampler, uv - delta, 0));
+    }
+    return color;
+}
+
+@fragment
+fn horizontal(input: Vertex) -> @location(0) vec4f {
+    return gaussian(input.uv, vec2f(1, 0));
+}
+
+@fragment
+fn vertical(input: Vertex) -> @location(0) vec4f {
+    return gaussian(input.uv, vec2f(0, 1));
+}
+
 @fragment
 fn composite(input: Vertex) -> @location(0) vec4f {
     let half_size = rect.zw * 0.5;
@@ -32,15 +55,5 @@ fn composite(input: Vertex) -> @location(0) vec4f {
     if length(max(edge + 10.0, vec2f(0))) > 10.0 {
         return textureLoad(source, vec2i(input.position.xy), 0);
     }
-    let step = 1.0 / vec2f(textureDimensions(small));
-    let weight = array<f32, 5>(0.07027, 0.316216, 0.227028, 0.316216, 0.07027);
-    let offset = array<f32, 5>(-3.23077, -1.38462, 0.0, 1.38462, 3.23077);
-    var result = vec4f(0);
-    for (var y = 0; y < 5; y++) {
-        for (var x = 0; x < 5; x++) {
-            let uv = input.uv + step * vec2f(offset[x], offset[y]);
-            result += weight[x] * weight[y] * textureSampleLevel(small, linear_sampler, uv, 0);
-        }
-    }
-    return result;
+    return textureSampleLevel(small, linear_sampler, input.uv, 0);
 }

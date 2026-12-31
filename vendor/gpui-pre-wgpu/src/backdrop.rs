@@ -4,9 +4,8 @@ pub(crate) struct Backdrop {
     pub source: wgpu::TextureView,
     uniform: wgpu::Buffer,
     size: wgpu::Extent3d,
-    reduce: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
-    levels: [(wgpu::TextureView, wgpu::BindGroup); 2],
+    levels: [(wgpu::TextureView, wgpu::RenderPipeline, wgpu::BindGroup); 4],
     layers: wgpu::BindGroup,
 }
 
@@ -77,12 +76,13 @@ impl Backdrop {
             mag_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let level = |input: &wgpu::TextureView, divisor| {
+        let level = |input: &wgpu::TextureView, divisor, pass: &wgpu::RenderPipeline| {
             (
                 texture(divisor),
+                pass.clone(),
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("downsample"),
-                    layout: &reduce.get_bind_group_layout(0),
+                    label: Some("backdrop pass"),
+                    layout: &pass.get_bind_group_layout(0),
                     entries: &[
                         wgpu::BindGroupEntry {
                             binding: 0,
@@ -96,8 +96,10 @@ impl Backdrop {
                 }),
             )
         };
-        let quarter = level(&source, 4);
-        let small = level(&quarter.0, 16);
+        let quarter = level(&source, 4, &reduce);
+        let eighth = level(&quarter.0, 8, &reduce);
+        let horizontal = level(&eighth.0, 8, &pipeline("horizontal"));
+        let blurred = level(&horizontal.0, 8, &pipeline("vertical"));
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("dialog bounds"),
             size: 16,
@@ -118,7 +120,7 @@ impl Backdrop {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&small.0),
+                    resource: wgpu::BindingResource::TextureView(&blurred.0),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
@@ -130,9 +132,8 @@ impl Backdrop {
             source,
             uniform,
             size,
-            reduce,
             composite,
-            levels: [quarter, small],
+            levels: [quarter, eighth, horizontal, blurred],
             layers,
         }
     }
@@ -157,8 +158,8 @@ impl Backdrop {
                 pass.set_bind_group(0, group, &[]);
                 pass.draw(0..3, 0..1);
             };
-        for (view, group) in &self.levels {
-            draw(view, &self.reduce, group);
+        for (view, pipeline, group) in &self.levels {
+            draw(view, pipeline, group);
         }
         draw(frame, &self.composite, &self.layers);
     }
