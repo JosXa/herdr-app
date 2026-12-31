@@ -4,9 +4,8 @@ pub(crate) struct Backdrop {
     pub source: wgpu::TextureView,
     uniform: wgpu::Buffer,
     size: wgpu::Extent3d,
-    reduce: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
-    levels: [(wgpu::TextureView, wgpu::BindGroup); 2],
+    levels: [(wgpu::TextureView, wgpu::RenderPipeline, wgpu::BindGroup); 4],
     layers: wgpu::BindGroup,
 }
 
@@ -31,7 +30,8 @@ impl Backdrop {
 
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, size: wgpu::Extent3d) -> Self {
         let module = device.create_shader_module(wgpu::include_wgsl!("backdrop.wgsl"));
-        let pipeline = |entry| {
+        let intermediate = wgpu::TextureFormat::Rgba16Float;
+        let pipeline = |entry, output: wgpu::TextureFormat| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: None,
@@ -44,7 +44,7 @@ impl Backdrop {
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
                     entry_point: Some(entry),
-                    targets: &[Some(format.into())],
+                    targets: &[Some(output.into())],
                     compilation_options: Default::default(),
                 }),
                 primitive: Default::default(),
@@ -54,9 +54,9 @@ impl Backdrop {
                 cache: None,
             })
         };
-        let reduce = pipeline("reduce");
-        let composite = pipeline("composite");
-        let texture = |divisor| {
+        let reduce = pipeline("reduce", intermediate);
+        let composite = pipeline("composite", format);
+        let texture = |divisor, format| {
             device
                 .create_texture(&wgpu::TextureDescriptor {
                     label: Some("dialog backdrop"),
@@ -75,18 +75,19 @@ impl Backdrop {
                 })
                 .create_view(&Default::default())
         };
-        let source = texture(1);
+        let source = texture(1, format);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             min_filter: wgpu::FilterMode::Linear,
             mag_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let level = |input: &wgpu::TextureView, divisor| {
+        let level = |input: &wgpu::TextureView, divisor, pass: &wgpu::RenderPipeline| {
             (
-                texture(divisor),
+                texture(divisor, intermediate),
+                pass.clone(),
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("downsample"),
-                    layout: &reduce.get_bind_group_layout(0),
+                    label: Some("backdrop pass"),
+                    layout: &pass.get_bind_group_layout(0),
                     entries: &[
                         wgpu::BindGroupEntry {
                             binding: 0,
@@ -100,8 +101,10 @@ impl Backdrop {
                 }),
             )
         };
-        let quarter = level(&source, 4);
-        let small = level(&quarter.0, 16);
+        let quarter = level(&source, 4, &reduce);
+        let eighth = level(&quarter.0, 8, &reduce);
+        let horizontal = level(&eighth.0, 8, &pipeline("horizontal", intermediate));
+        let blurred = level(&horizontal.0, 8, &pipeline("vertical", intermediate));
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("dialog bounds"),
             size: 32,
@@ -122,7 +125,7 @@ impl Backdrop {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&small.0),
+                    resource: wgpu::BindingResource::TextureView(&blurred.0),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
@@ -134,9 +137,8 @@ impl Backdrop {
             source,
             uniform,
             size,
-            reduce,
             composite,
-            levels: [quarter, small],
+            levels: [quarter, eighth, horizontal, blurred],
             layers,
         }
     }
@@ -161,8 +163,8 @@ impl Backdrop {
                 pass.set_bind_group(0, group, &[]);
                 pass.draw(0..3, 0..1);
             };
-        for (view, group) in &self.levels {
-            draw(view, &self.reduce, group);
+        for (view, pipeline, group) in &self.levels {
+            draw(view, pipeline, group);
         }
         draw(frame, &self.composite, &self.layers);
     }

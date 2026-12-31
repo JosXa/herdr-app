@@ -3,8 +3,12 @@ use anyhow::{Error, Result};
 use gpui::{DevicePixels, Scene, Size};
 use metal::*;
 
+const INTERMEDIATE: MTLPixelFormat = MTLPixelFormat::RGBA16Float;
+
 pub(crate) struct Backdrop {
     reduce: RenderPipelineState,
+    horizontal: RenderPipelineState,
+    vertical: RenderPipelineState,
     composite: RenderPipelineState,
     sampler: SamplerState,
     dialog: [f32; 8],
@@ -18,12 +22,18 @@ impl Backdrop {
         let library = device
             .new_library_with_source(source, &CompileOptions::new())
             .map_err(Error::msg)?;
-        let pipeline = |fragment: usize| -> Result<RenderPipelineState> {
+        let entry = |name: &str| {
+            *entries
+                .iter()
+                .find(|entry| entry.trim_end_matches('_') == name)
+                .unwrap()
+        };
+        let pipeline = |fragment: &str, format| -> Result<RenderPipelineState> {
             let vertex = library
-                .get_function(entries[0], None)
+                .get_function(entry("vertex"), None)
                 .map_err(Error::msg)?;
             let fragment = library
-                .get_function(entries[fragment], None)
+                .get_function(entry(fragment), None)
                 .map_err(Error::msg)?;
             let desc = RenderPipelineDescriptor::new();
             desc.set_vertex_function(Some(&vertex));
@@ -31,15 +41,17 @@ impl Backdrop {
             desc.color_attachments()
                 .object_at(0)
                 .unwrap()
-                .set_pixel_format(MTLPixelFormat::BGRA8Unorm);
+                .set_pixel_format(format);
             device.new_render_pipeline_state(&desc).map_err(Error::msg)
         };
         let desc = SamplerDescriptor::new();
         desc.set_min_filter(MTLSamplerMinMagFilter::Linear);
         desc.set_mag_filter(MTLSamplerMinMagFilter::Linear);
         Ok(Self {
-            reduce: pipeline(1)?,
-            composite: pipeline(2)?,
+            reduce: pipeline("reduce", INTERMEDIATE)?,
+            horizontal: pipeline("horizontal", INTERMEDIATE)?,
+            vertical: pipeline("vertical", INTERMEDIATE)?,
+            composite: pipeline("composite", MTLPixelFormat::BGRA8Unorm)?,
             sampler: device.new_sampler(&desc),
             dialog: [0.; 8],
             textures: Vec::new(),
@@ -75,21 +87,26 @@ impl Backdrop {
         ];
         let (width, height) = (size.width.0 as u64, size.height.0 as u64);
         let divisors: &[u64] = if display_scale > 1.5 {
-            &[1, 2, 8, 32]
+            &[1, 2, 8, 16, 16, 16]
         } else {
-            &[1, 4, 16]
+            &[1, 4, 8, 8, 8]
         };
         let reusable = backdrop.textures.len() == divisors.len()
             && (backdrop.textures[0].width(), backdrop.textures[0].height()) == (width, height);
         if !reusable {
             backdrop.textures = divisors
                 .iter()
-                .map(|divisor| {
+                .enumerate()
+                .map(|(level, divisor)| {
                     texture(
                         device,
                         width.div_ceil(*divisor),
                         height.div_ceil(*divisor),
-                        MTLPixelFormat::BGRA8Unorm,
+                        if level == 0 {
+                            MTLPixelFormat::BGRA8Unorm
+                        } else {
+                            INTERMEDIATE
+                        },
                         true,
                     )
                 })
@@ -99,17 +116,21 @@ impl Backdrop {
     }
 
     pub(super) fn draw(&self, commands: &CommandBufferRef, frame: &TextureRef) {
-        let [source, .., small] = self.textures.as_slice() else {
+        let [source, reduced @ .., horizontal, blurred] = self.textures.as_slice() else {
             return;
         };
-        for level in self.textures.windows(2) {
-            self.pass(commands, &level[1], &self.reduce, |pass| {
-                pass.set_fragment_texture(0, Some(&level[0]));
+        let mut input = source;
+        let reductions = reduced.iter().map(|target| (target, &self.reduce));
+        let gaussian = [(horizontal, &self.horizontal), (blurred, &self.vertical)];
+        for (target, pipeline) in reductions.chain(gaussian) {
+            self.pass(commands, target, pipeline, |pass| {
+                pass.set_fragment_texture(0, Some(input));
             });
+            input = target;
         }
         self.pass(commands, frame, &self.composite, |pass| {
             pass.set_fragment_texture(0, Some(source));
-            pass.set_fragment_texture(2, Some(small));
+            pass.set_fragment_texture(2, Some(blurred));
             pass.set_fragment_bytes(
                 3,
                 size_of_val(&self.dialog) as u64,
