@@ -42,6 +42,8 @@ pub struct Scene {
     pub(crate) paint_operations: Vec<PaintOperation>,
     primitive_bounds: BoundsTree<ScaledPixels>,
     layer_stack: Vec<DrawOrder>,
+    #[cfg(target_os = "linux")]
+    pub backdrop: Option<(DrawOrder, Bounds<ScaledPixels>)>,
     pub shadows: Vec<Shadow>,
     pub quads: Vec<Quad>,
     pub paths: Vec<Path<ScaledPixels>>,
@@ -59,6 +61,8 @@ impl Scene {
         self.primitive_bounds.clear();
         self.layer_stack.clear();
         self.paths.clear();
+        #[cfg(target_os = "linux")]
+        { self.backdrop = None; }
         self.shadows.clear();
         self.quads.clear();
         self.underlines.clear();
@@ -70,6 +74,12 @@ impl Scene {
 
     pub fn len(&self) -> usize {
         self.paint_operations.len()
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn backdrop_blur(&mut self, bounds: Bounds<ScaledPixels>) {
+        self.backdrop = Some((self.primitive_bounds.insert(bounds), bounds));
+        self.paint_operations.push(PaintOperation::Backdrop(bounds));
     }
 
     pub fn push_layer(&mut self, bounds: Bounds<ScaledPixels>) {
@@ -143,6 +153,8 @@ impl Scene {
             match operation {
                 PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
+                #[cfg(target_os = "linux")]
+                PaintOperation::Backdrop(bounds) => self.backdrop_blur(*bounds),
                 PaintOperation::EndLayer => self.pop_layer(),
             }
         }
@@ -171,6 +183,8 @@ impl Scene {
     )]
     pub fn batches(&self) -> impl Iterator<Item = PrimitiveBatch> + '_ {
         BatchIterator {
+            #[cfg(target_os = "linux")]
+            backdrop: self.backdrop.map(|(order, _)| order),
             shadows_start: 0,
             shadows_iter: self.shadows.iter().peekable(),
             quads_start: 0,
@@ -200,6 +214,8 @@ impl Scene {
     allow(dead_code)
 )]
 pub(crate) enum PrimitiveKind {
+    #[cfg(target_os = "linux")]
+    Backdrop,
     Shadow,
     #[default]
     Quad,
@@ -212,6 +228,8 @@ pub(crate) enum PrimitiveKind {
 }
 
 pub(crate) enum PaintOperation {
+    #[cfg(target_os = "linux")]
+    Backdrop(Bounds<ScaledPixels>),
     Primitive(Primitive),
     StartLayer(Bounds<ScaledPixels>),
     EndLayer,
@@ -267,6 +285,8 @@ impl Primitive {
     allow(dead_code)
 )]
 struct BatchIterator<'a> {
+    #[cfg(target_os = "linux")]
+    backdrop: Option<DrawOrder>,
     shadows_start: usize,
     shadows_iter: Peekable<slice::Iter<'a, Shadow>>,
     quads_start: usize,
@@ -290,6 +310,8 @@ impl<'a> Iterator for BatchIterator<'a> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let mut orders_and_kinds = [
+            #[cfg(target_os = "linux")]
+            (self.backdrop, PrimitiveKind::Backdrop),
             (
                 self.shadows_iter.peek().map(|s| s.order),
                 PrimitiveKind::Shadow,
@@ -328,6 +350,11 @@ impl<'a> Iterator for BatchIterator<'a> {
         };
 
         match batch_kind {
+            #[cfg(target_os = "linux")]
+            PrimitiveKind::Backdrop => {
+                self.backdrop = None;
+                Some(PrimitiveBatch::Backdrop)
+            }
             PrimitiveKind::Shadow => {
                 let shadows_start = self.shadows_start;
                 let mut shadows_end = shadows_start + 1;
@@ -475,6 +502,8 @@ impl<'a> Iterator for BatchIterator<'a> {
 )]
 #[allow(missing_docs)]
 pub enum PrimitiveBatch {
+    #[cfg(target_os = "linux")]
+    Backdrop,
     Shadows(Range<usize>),
     Quads(Range<usize>),
     Paths(Range<usize>),
@@ -499,6 +528,8 @@ impl PrimitiveBatch {
     #[expect(missing_docs)]
     pub fn label(&self) -> String {
         match self {
+            #[cfg(target_os = "linux")]
+            Self::Backdrop => "backdrop".into(),
             Self::Shadows(range) => format!("shadows ({})", range.len()),
             Self::Quads(range) => format!("quads ({})", range.len()),
             Self::Paths(range) => format!("paths ({})", range.len()),

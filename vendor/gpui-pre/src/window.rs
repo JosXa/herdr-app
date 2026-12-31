@@ -5276,6 +5276,14 @@ impl Window {
 
     #[cfg(target_os = "linux")]
     #[allow(missing_docs)]
+    pub fn paint_backdrop_blur(&mut self, bounds: Bounds<Pixels>) {
+        self.invalidator.debug_assert_paint();
+        let bounds = self.snap_bounds(bounds);
+        self.next_frame.scene.backdrop_blur(bounds);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[allow(missing_docs)]
     pub fn paint_wallpaper(&mut self, bounds: Bounds<Pixels>, wallpaper: Arc<crate::WallpaperScene>) {
         self.invalidator.debug_assert_paint();
         let bounds = self.snap_bounds(bounds);

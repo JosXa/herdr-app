@@ -4649,6 +4649,21 @@ impl AppWindow {
                 Some(l) => self.render_node(l, &HashSet::new(), None, cx),
                 None => self.render_slot(&o.slot, cx),
             };
+            let terminal_dialog = o.bare && o.kind == OverlayKind::Dialog
+                && o.layout.as_ref().is_some_and(|node| !node.terminals().is_empty());
+            #[cfg(target_os = "linux")]
+            let content = if terminal_dialog {
+                let backdrop = canvas(
+                    |_, _, _| (),
+                    |bounds, _, window, _| window.paint_backdrop_blur(bounds),
+                );
+                div().relative().size_full()
+                    .child(backdrop.absolute().size_full())
+                    .child(content)
+                    .into_any_element()
+            } else {
+                content
+            };
             let body = div()
                 .id(SharedString::from(format!("ov-{}", o.id)))
                 .track_focus(&o.focus)
@@ -4674,7 +4689,7 @@ impl AppWindow {
                     div()
                         .absolute()
                         .inset_0()
-                        .bg(hsla(0.0, 0.0, 0.0, 0.35))
+                        .when(!terminal_dialog, |d| d.bg(hsla(0.0, 0.0, 0.0, 0.35)))
                         .occlude()
                         .flex()
                         .items_center()
