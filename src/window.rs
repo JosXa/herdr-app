@@ -3847,6 +3847,9 @@ impl AppWindow {
             if kind.modal_keys()
                 && let Some(t) = first_term.and_then(|b| self.terms.get(&b))
             {
+                if kind == OverlayKind::Dialog && spec.get("frame").and_then(Value::as_str) == Some("none") {
+                    t.view.update(cx, |view, _| view.transparent = true);
+                }
                 t.focus.focus(window, cx);
             }
         } else {
@@ -4677,7 +4680,7 @@ impl AppWindow {
                 .flex()
                 // Scroll, hover and cursor stop here, not on the pane behind.
                 .occlude()
-                .when(o.kind != OverlayKind::Window, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
+                .when(o.kind != OverlayKind::Window && !terminal_dialog, |d| d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
                 .child(content);
             match o.kind {
                 OverlayKind::Window => {
@@ -4685,11 +4688,16 @@ impl AppWindow {
                     let drawn_at = Size { width: set(sized(o.size.width), w, room.width), height: set(sized(o.size.height) && !o.fit, h, room.height) };
                     out.push(self.render_window(o, body, drawn_at, viewport, pane, cx))
                 }
+                OverlayKind::Dialog if terminal_dialog => {
+                    let drawn_at = Size { width: Some(w), height: Some(h) };
+                    let floating = self.render_window(o, body, drawn_at, viewport, None, cx);
+                    out.push(div().absolute().inset_0().occlude().child(floating).into_any_element());
+                }
                 OverlayKind::Dialog => out.push(
                     div()
                         .absolute()
                         .inset_0()
-                        .when(!terminal_dialog, |d| d.bg(hsla(0.0, 0.0, 0.0, 0.35)))
+                        .bg(hsla(0.0, 0.0, 0.0, 0.35))
                         .occlude()
                         .flex()
                         .items_center()

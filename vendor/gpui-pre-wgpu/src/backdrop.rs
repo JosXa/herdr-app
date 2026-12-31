@@ -1,9 +1,8 @@
 use gpui::{Bounds, ScaledPixels};
-use wgpu::util::DeviceExt;
 
 pub(crate) struct Backdrop {
     pub source: wgpu::TextureView,
-    bounds: Bounds<ScaledPixels>,
+    uniform: wgpu::Buffer,
     size: wgpu::Extent3d,
     reduce: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
@@ -12,16 +11,21 @@ pub(crate) struct Backdrop {
 }
 
 impl Backdrop {
-    pub fn matches(&self, size: wgpu::Extent3d, bounds: Bounds<ScaledPixels>) -> bool {
-        self.size == size && self.bounds == bounds
+    pub fn matches(&self, size: wgpu::Extent3d) -> bool {
+        self.size == size
     }
 
-    pub fn new(
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-        size: wgpu::Extent3d,
-        bounds: Bounds<ScaledPixels>,
-    ) -> Self {
+    pub fn position(&self, queue: &wgpu::Queue, bounds: Bounds<ScaledPixels>) {
+        let rect = [
+            bounds.origin.x.0,
+            bounds.origin.y.0,
+            bounds.size.width.0,
+            bounds.size.height.0,
+        ];
+        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&rect));
+    }
+
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, size: wgpu::Extent3d) -> Self {
         let module = device.create_shader_module(wgpu::include_wgsl!("backdrop.wgsl"));
         let pipeline = |entry| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -94,16 +98,11 @@ impl Backdrop {
         };
         let quarter = level(&source, 4);
         let small = level(&quarter.0, 16);
-        let rect = [
-            bounds.origin.x.0,
-            bounds.origin.y.0,
-            bounds.size.width.0,
-            bounds.size.height.0,
-        ];
-        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("dialog bounds"),
-            contents: bytemuck::cast_slice(&rect),
-            usage: wgpu::BufferUsages::UNIFORM,
+            size: 16,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         let layers = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("dialog backdrop"),
@@ -129,7 +128,7 @@ impl Backdrop {
         });
         Self {
             source,
-            bounds,
+            uniform,
             size,
             reduce,
             composite,
