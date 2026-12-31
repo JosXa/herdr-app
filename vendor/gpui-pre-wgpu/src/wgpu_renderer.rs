@@ -1622,14 +1622,14 @@ impl WgpuRendererCore {
         self.atlas.before_frame();
         self.ensure_intermediate_textures(size);
         #[cfg(target_os = "linux")]
-        if let Some((_, bounds)) = scene.backdrop {
+        if let Some((_, bounds, radius)) = scene.backdrop {
             let extent = wgpu::Extent3d { width: size.width.0 as u32, height: size.height.0 as u32, depth_or_array_layers: 1 };
             if self.backdrop.as_ref().is_some_and(|b| !b.matches(extent)) {
                 self.backdrop = None;
             }
             self.backdrop.get_or_insert_with(|| {
                 crate::backdrop::Backdrop::new(&self.resources.device, self.target_format, extent)
-            }).position(&self.resources.queue, bounds);
+            }).position(&self.resources.queue, bounds, radius);
         } else {
             self.backdrop = None;
         }

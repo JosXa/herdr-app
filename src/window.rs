@@ -4660,11 +4660,12 @@ impl AppWindow {
             };
             let terminal_dialog = o.bare && o.kind == OverlayKind::Dialog
                 && o.layout.as_ref().is_some_and(|node| !node.terminals().is_empty());
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             let content = if terminal_dialog {
+                let radius = settings::z(o.layout.as_ref().and_then(|node| node.radius).unwrap_or_default());
                 let backdrop = canvas(
                     |_, _, _| (),
-                    |bounds, _, window, _| window.paint_backdrop_blur(bounds),
+                    move |bounds, _, window, _| window.paint_backdrop_blur(bounds, radius),
                 );
                 div().relative().size_full()
                     .child(backdrop.absolute().size_full())

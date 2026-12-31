@@ -1,0 +1,140 @@
+use super::wallpaper::texture;
+use anyhow::{Error, Result};
+use gpui::{DevicePixels, Scene, Size};
+use metal::*;
+
+pub(crate) struct Backdrop {
+    reduce: RenderPipelineState,
+    composite: RenderPipelineState,
+    sampler: SamplerState,
+    dialog: [f32; 8],
+    textures: Vec<Texture>,
+}
+
+impl Backdrop {
+    fn new(device: &DeviceRef) -> Result<Self> {
+        let (source, entries): (&str, &[&str]) =
+            include!(concat!(env!("OUT_DIR"), "/backdrop.rs"));
+        let library = device
+            .new_library_with_source(source, &CompileOptions::new())
+            .map_err(Error::msg)?;
+        let pipeline = |fragment: usize| -> Result<RenderPipelineState> {
+            let vertex = library
+                .get_function(entries[0], None)
+                .map_err(Error::msg)?;
+            let fragment = library
+                .get_function(entries[fragment], None)
+                .map_err(Error::msg)?;
+            let desc = RenderPipelineDescriptor::new();
+            desc.set_vertex_function(Some(&vertex));
+            desc.set_fragment_function(Some(&fragment));
+            desc.color_attachments()
+                .object_at(0)
+                .unwrap()
+                .set_pixel_format(MTLPixelFormat::BGRA8Unorm);
+            device.new_render_pipeline_state(&desc).map_err(Error::msg)
+        };
+        let desc = SamplerDescriptor::new();
+        desc.set_min_filter(MTLSamplerMinMagFilter::Linear);
+        desc.set_mag_filter(MTLSamplerMinMagFilter::Linear);
+        Ok(Self {
+            reduce: pipeline(1)?,
+            composite: pipeline(2)?,
+            sampler: device.new_sampler(&desc),
+            dialog: [0.; 8],
+            textures: Vec::new(),
+        })
+    }
+
+    pub(super) fn prepare(
+        slot: &mut Option<Self>,
+        device: &DeviceRef,
+        scene: &Scene,
+        size: Size<DevicePixels>,
+        display_scale: f64,
+    ) -> Result<Option<Texture>> {
+        let Some((_, bounds, radius)) = scene.backdrop else {
+            if let Some(backdrop) = slot {
+                backdrop.textures.clear();
+            }
+            return Ok(None);
+        };
+        if slot.is_none() {
+            *slot = Some(Self::new(device)?);
+        }
+        let backdrop = slot.as_mut().unwrap();
+        backdrop.dialog = [
+            bounds.origin.x.0,
+            bounds.origin.y.0,
+            bounds.size.width.0,
+            bounds.size.height.0,
+            radius.0,
+            0.,
+            0.,
+            0.,
+        ];
+        let (width, height) = (size.width.0 as u64, size.height.0 as u64);
+        let divisors: &[u64] = if display_scale > 1.5 {
+            &[1, 2, 8, 32]
+        } else {
+            &[1, 4, 16]
+        };
+        let reusable = backdrop.textures.len() == divisors.len()
+            && (backdrop.textures[0].width(), backdrop.textures[0].height()) == (width, height);
+        if !reusable {
+            backdrop.textures = divisors
+                .iter()
+                .map(|divisor| {
+                    texture(
+                        device,
+                        width.div_ceil(*divisor),
+                        height.div_ceil(*divisor),
+                        MTLPixelFormat::BGRA8Unorm,
+                        true,
+                    )
+                })
+                .collect();
+        }
+        Ok(backdrop.textures.first().cloned())
+    }
+
+    pub(super) fn draw(&self, commands: &CommandBufferRef, frame: &TextureRef) {
+        let [source, .., small] = self.textures.as_slice() else {
+            return;
+        };
+        for level in self.textures.windows(2) {
+            self.pass(commands, &level[1], &self.reduce, |pass| {
+                pass.set_fragment_texture(0, Some(&level[0]));
+            });
+        }
+        self.pass(commands, frame, &self.composite, |pass| {
+            pass.set_fragment_texture(0, Some(source));
+            pass.set_fragment_texture(2, Some(small));
+            pass.set_fragment_bytes(
+                3,
+                size_of_val(&self.dialog) as u64,
+                self.dialog.as_ptr().cast(),
+            );
+        });
+    }
+
+    fn pass(
+        &self,
+        commands: &CommandBufferRef,
+        target: &TextureRef,
+        pipeline: &RenderPipelineStateRef,
+        bind: impl FnOnce(&RenderCommandEncoderRef),
+    ) {
+        let desc = RenderPassDescriptor::new();
+        let attachment = desc.color_attachments().object_at(0).unwrap();
+        attachment.set_texture(Some(target));
+        attachment.set_load_action(MTLLoadAction::DontCare);
+        attachment.set_store_action(MTLStoreAction::Store);
+        let pass = commands.new_render_command_encoder(desc);
+        pass.set_render_pipeline_state(pipeline);
+        pass.set_fragment_sampler_state(1, Some(&self.sampler));
+        bind(pass);
+        pass.draw_primitives(MTLPrimitiveType::Triangle, 0, 3);
+        pass.end_encoding();
+    }
+}

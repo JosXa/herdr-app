@@ -1,5 +1,8 @@
 use crate::metal_atlas::MetalAtlas;
 #[cfg(target_os = "macos")]
+#[path = "backdrop.rs"]
+mod backdrop;
+#[cfg(target_os = "macos")]
 #[path = "wallpaper.rs"]
 mod wallpaper;
 use anyhow::{Context as _, Result};
@@ -110,6 +113,8 @@ impl InstanceBufferPool {
 }
 
 pub struct MetalRenderer {
+    #[cfg(target_os = "macos")]
+    backdrop: Option<backdrop::Backdrop>,
     #[cfg(target_os = "macos")]
     wallpaper: Option<wallpaper::Wallpaper>,
     device: metal::Device,
@@ -371,6 +376,8 @@ impl MetalRenderer {
             CVMetalTextureCache::new(None, device.clone(), None).unwrap();
 
         Self {
+            #[cfg(target_os = "macos")]
+            backdrop: None,
             #[cfg(target_os = "macos")]
             wallpaper: None,
             device,
@@ -710,17 +717,43 @@ impl MetalRenderer {
             command_buffer,
             writer,
         )?;
+        #[cfg(target_os = "macos")]
+        let source = backdrop::Backdrop::prepare(
+            &mut self.backdrop,
+            &self.device,
+            scene,
+            viewport_size,
+            self.layer.as_ref().map_or(1., |layer| layer.contents_scale()),
+        )?;
+        #[cfg(target_os = "macos")]
+        let mut target = source.as_deref().unwrap_or(texture);
+        #[cfg(not(target_os = "macos"))]
+        let target = texture;
         let alpha = if self.opaque { 1. } else { 0. };
 
         let mut command_encoder = new_command_encoder_for_texture(
             command_buffer,
-            texture,
+            target,
             viewport_size,
             Some(metal::MTLClearColor::new(0., 0., 0., alpha)),
         );
 
         for batch in scene.batches() {
             match batch {
+                #[cfg(target_os = "macos")]
+                PrimitiveBatch::Backdrop => {
+                    command_encoder.end_encoding();
+                    if let Some(backdrop) = &self.backdrop {
+                        backdrop.draw(command_buffer, texture);
+                    }
+                    target = texture;
+                    command_encoder = new_command_encoder_for_texture(
+                        command_buffer,
+                        target,
+                        viewport_size,
+                        None,
+                    );
+                }
                 PrimitiveBatch::Shadows(range) => {
                     self.draw_shadows(range, instance_bindings, viewport_size, command_encoder)
                 }
@@ -740,7 +773,7 @@ impl MetalRenderer {
 
                     command_encoder = new_command_encoder_for_texture(
                         command_buffer,
-                        texture,
+                        target,
                         viewport_size,
                         None,
                     );

@@ -15,14 +15,18 @@ impl Backdrop {
         self.size == size
     }
 
-    pub fn position(&self, queue: &wgpu::Queue, bounds: Bounds<ScaledPixels>) {
-        let rect = [
+    pub fn position(&self, queue: &wgpu::Queue, bounds: Bounds<ScaledPixels>, radius: ScaledPixels) {
+        let dialog = [
             bounds.origin.x.0,
             bounds.origin.y.0,
             bounds.size.width.0,
             bounds.size.height.0,
+            radius.0,
+            0.,
+            0.,
+            0.,
         ];
-        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&rect));
+        queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&dialog));
     }
 
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, size: wgpu::Extent3d) -> Self {
@@ -100,7 +104,7 @@ impl Backdrop {
         let small = level(&quarter.0, 16);
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("dialog bounds"),
-            size: 16,
+            size: 32,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });

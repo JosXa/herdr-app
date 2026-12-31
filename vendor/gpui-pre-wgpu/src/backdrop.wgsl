@@ -1,7 +1,12 @@
 @group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var linear_sampler: sampler;
 @group(0) @binding(2) var small: texture_2d<f32>;
-@group(0) @binding(3) var<uniform> rect: vec4f;
+@group(0) @binding(3) var<uniform> dialog: Dialog;
+
+struct Dialog {
+    rect: vec4f,
+    radius: f32,
+}
 
 struct Vertex {
     @builtin(position) position: vec4f,
@@ -27,9 +32,9 @@ fn reduce(input: Vertex) -> @location(0) vec4f {
 
 @fragment
 fn composite(input: Vertex) -> @location(0) vec4f {
-    let half_size = rect.zw * 0.5;
-    let edge = abs(input.position.xy - rect.xy - half_size) - half_size;
-    if length(max(edge + 10.0, vec2f(0))) > 10.0 {
+    let half_size = dialog.rect.zw * 0.5;
+    let edge = abs(input.position.xy - dialog.rect.xy - half_size) - half_size;
+    if length(max(edge + dialog.radius, vec2f(0))) > dialog.radius {
         return textureLoad(source, vec2i(input.position.xy), 0);
     }
     let step = 1.0 / vec2f(textureDimensions(small));

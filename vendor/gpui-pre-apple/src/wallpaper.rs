@@ -38,7 +38,7 @@ pub(crate) struct Wallpaper {
     binding: Option<InstanceBinding>,
 }
 
-fn texture(
+pub(super) fn texture(
     device: &DeviceRef,
     width: u64,
     height: u64,

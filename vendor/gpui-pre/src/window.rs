@@ -5276,13 +5276,14 @@ impl Window {
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[allow(missing_docs)]
-    pub fn paint_backdrop_blur(&mut self, bounds: Bounds<Pixels>) {
+    pub fn paint_backdrop_blur(&mut self, bounds: Bounds<Pixels>, radius: Pixels) {
         self.invalidator.debug_assert_paint();
         let bounds = self.snap_bounds(bounds);
-        self.next_frame.scene.backdrop_blur(bounds);
+        let radius = radius.scale(self.scale_factor());
+        self.next_frame.scene.backdrop_blur(bounds, radius);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[allow(missing_docs)]
     pub fn paint_wallpaper(&mut self, bounds: Bounds<Pixels>, wallpaper: Arc<crate::WallpaperScene>) {
         self.invalidator.debug_assert_paint();

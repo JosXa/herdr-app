@@ -42,8 +42,8 @@ pub struct Scene {
     pub(crate) paint_operations: Vec<PaintOperation>,
     primitive_bounds: BoundsTree<ScaledPixels>,
     layer_stack: Vec<DrawOrder>,
-    #[cfg(target_os = "linux")]
-    pub backdrop: Option<(DrawOrder, Bounds<ScaledPixels>)>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub backdrop: Option<(DrawOrder, Bounds<ScaledPixels>, ScaledPixels)>,
     pub shadows: Vec<Shadow>,
     pub quads: Vec<Quad>,
     pub paths: Vec<Path<ScaledPixels>>,
@@ -61,7 +61,7 @@ impl Scene {
         self.primitive_bounds.clear();
         self.layer_stack.clear();
         self.paths.clear();
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         { self.backdrop = None; }
         self.shadows.clear();
         self.quads.clear();
@@ -76,10 +76,10 @@ impl Scene {
         self.paint_operations.len()
     }
 
-    #[cfg(target_os = "linux")]
-    pub fn backdrop_blur(&mut self, bounds: Bounds<ScaledPixels>) {
-        self.backdrop = Some((self.primitive_bounds.insert(bounds), bounds));
-        self.paint_operations.push(PaintOperation::Backdrop(bounds));
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub fn backdrop_blur(&mut self, bounds: Bounds<ScaledPixels>, radius: ScaledPixels) {
+        self.backdrop = Some((self.primitive_bounds.insert(bounds), bounds, radius));
+        self.paint_operations.push(PaintOperation::Backdrop(bounds, radius));
     }
 
     pub fn push_layer(&mut self, bounds: Bounds<ScaledPixels>) {
@@ -153,8 +153,8 @@ impl Scene {
             match operation {
                 PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
-                #[cfg(target_os = "linux")]
-                PaintOperation::Backdrop(bounds) => self.backdrop_blur(*bounds),
+                #[cfg(any(target_os = "linux", target_os = "macos"))]
+                PaintOperation::Backdrop(bounds, radius) => self.backdrop_blur(*bounds, *radius),
                 PaintOperation::EndLayer => self.pop_layer(),
             }
         }
@@ -183,8 +183,8 @@ impl Scene {
     )]
     pub fn batches(&self) -> impl Iterator<Item = PrimitiveBatch> + '_ {
         BatchIterator {
-            #[cfg(target_os = "linux")]
-            backdrop: self.backdrop.map(|(order, _)| order),
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            backdrop: self.backdrop.map(|(order, ..)| order),
             shadows_start: 0,
             shadows_iter: self.shadows.iter().peekable(),
             quads_start: 0,
@@ -214,7 +214,7 @@ impl Scene {
     allow(dead_code)
 )]
 pub(crate) enum PrimitiveKind {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     Backdrop,
     Shadow,
     #[default]
@@ -228,8 +228,8 @@ pub(crate) enum PrimitiveKind {
 }
 
 pub(crate) enum PaintOperation {
-    #[cfg(target_os = "linux")]
-    Backdrop(Bounds<ScaledPixels>),
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    Backdrop(Bounds<ScaledPixels>, ScaledPixels),
     Primitive(Primitive),
     StartLayer(Bounds<ScaledPixels>),
     EndLayer,
@@ -285,7 +285,7 @@ impl Primitive {
     allow(dead_code)
 )]
 struct BatchIterator<'a> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     backdrop: Option<DrawOrder>,
     shadows_start: usize,
     shadows_iter: Peekable<slice::Iter<'a, Shadow>>,
@@ -310,7 +310,7 @@ impl<'a> Iterator for BatchIterator<'a> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let mut orders_and_kinds = [
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             (self.backdrop, PrimitiveKind::Backdrop),
             (
                 self.shadows_iter.peek().map(|s| s.order),
@@ -350,7 +350,7 @@ impl<'a> Iterator for BatchIterator<'a> {
         };
 
         match batch_kind {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             PrimitiveKind::Backdrop => {
                 self.backdrop = None;
                 Some(PrimitiveBatch::Backdrop)
@@ -502,7 +502,7 @@ impl<'a> Iterator for BatchIterator<'a> {
 )]
 #[allow(missing_docs)]
 pub enum PrimitiveBatch {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     Backdrop,
     Shadows(Range<usize>),
     Quads(Range<usize>),
@@ -528,7 +528,7 @@ impl PrimitiveBatch {
     #[expect(missing_docs)]
     pub fn label(&self) -> String {
         match self {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
             Self::Backdrop => "backdrop".into(),
             Self::Shadows(range) => format!("shadows ({})", range.len()),
             Self::Quads(range) => format!("quads ({})", range.len()),

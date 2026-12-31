@@ -3,14 +3,16 @@
 
 fn main() {
     #[cfg(target_os = "macos")]
-    wallpapers();
+    {
+        wallpapers();
+        backdrop();
+    }
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     apple_build::run();
 }
 
 #[cfg(target_os = "macos")]
 fn wallpapers() {
-    use naga::{back::msl, front::wgsl, valid};
     use std::{env, fs, path::Path};
     let root = Path::new("../gpui-pre-wgpu/src");
     let dir = root.join("wallpaper");
@@ -54,49 +56,62 @@ fn wallpapers() {
                 format!("Some(Painting(gpui::WallpaperPainting::{painting}))")
             }
         };
-        let module = wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let info =
-            valid::Validator::new(valid::ValidationFlags::all(), msl::supported_capabilities())
-                .validate(&module)
-                .unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        let mut resources = msl::EntryPointResources::default();
-        for (_, var) in module.global_variables.iter() {
-            let Some(binding) = var.binding else { continue };
-            let slot = binding.binding as u8;
-            let mut target = msl::BindTarget::default();
-            match module.types[var.ty].inner {
-                naga::TypeInner::Image { .. } => target.texture = Some(slot),
-                naga::TypeInner::Sampler { .. } => {
-                    target.sampler = Some(msl::BindSamplerTarget::Resource(slot))
-                }
-                _ => target.buffer = Some(slot),
-            }
-            resources.resources.insert(binding, target);
-        }
-        let options = msl::Options {
-            lang_version: (2, 4),
-            fake_missing_bindings: false,
-            per_entry_point_map: module
-                .entry_points
-                .iter()
-                .map(|ep| (ep.name.clone(), resources.clone()))
-                .collect(),
-            ..Default::default()
-        };
-        let (metal, translation) =
-            msl::write_string(&module, &info, &options, &Default::default()).unwrap();
-        let entries: Vec<_> = translation
-            .entry_point_names
-            .into_iter()
-            .map(Result::unwrap)
-            .collect();
-        fs::write(out.join(format!("{name}.metal")), metal).unwrap();
-        shaders.push_str(&format!(
-            "{variant} => (include_str!(\"{name}.metal\"), &{entries:?}[..]),\n"
-        ));
+        shaders.push_str(&format!("{variant} => {},\n", metal_library(name, &source)));
     }
     shaders.push('}');
     fs::write(out.join("wallpapers.rs"), shaders).unwrap();
+}
+
+#[cfg(target_os = "macos")]
+fn backdrop() {
+    let path = "../gpui-pre-wgpu/src/backdrop.wgsl";
+    println!("cargo:rerun-if-changed={path}");
+    let source = std::fs::read_to_string(path).unwrap();
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    std::fs::write(out.join("backdrop.rs"), metal_library("backdrop", &source)).unwrap();
+}
+
+#[cfg(target_os = "macos")]
+fn metal_library(name: &str, source: &str) -> String {
+    use naga::{back::msl, front::wgsl, valid};
+    let module = wgsl::parse_str(source).unwrap_or_else(|e| panic!("{name}: {e}"));
+    let info = valid::Validator::new(valid::ValidationFlags::all(), msl::supported_capabilities())
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    let mut resources = msl::EntryPointResources::default();
+    for (_, var) in module.global_variables.iter() {
+        let Some(binding) = var.binding else { continue };
+        let slot = binding.binding as u8;
+        let mut target = msl::BindTarget::default();
+        match module.types[var.ty].inner {
+            naga::TypeInner::Image { .. } => target.texture = Some(slot),
+            naga::TypeInner::Sampler { .. } => {
+                target.sampler = Some(msl::BindSamplerTarget::Resource(slot))
+            }
+            _ => target.buffer = Some(slot),
+        }
+        resources.resources.insert(binding, target);
+    }
+    let options = msl::Options {
+        lang_version: (2, 4),
+        fake_missing_bindings: false,
+        per_entry_point_map: module
+            .entry_points
+            .iter()
+            .map(|ep| (ep.name.clone(), resources.clone()))
+            .collect(),
+        ..Default::default()
+    };
+    let (metal, translation) =
+        msl::write_string(&module, &info, &options, &Default::default()).unwrap();
+    let entries: Vec<_> = translation
+        .entry_point_names
+        .into_iter()
+        .map(Result::unwrap)
+        .collect();
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    std::fs::write(out.join(format!("{name}.metal")), metal).unwrap();
+    format!("(include_str!(\"{name}.metal\"), &{entries:?}[..])")
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]

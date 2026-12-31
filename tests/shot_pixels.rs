@@ -137,7 +137,7 @@ fn headless() {
         gpui_platform::current_headless_renderer,
     );
     markdown_selection_pixels(&mut cx);
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     backdrop_pixels(&mut cx);
     // TestPlatform uses 2x HiDPI; these physical widths force row padding.
     for width in [129., 131.] {
@@ -149,14 +149,14 @@ fn headless() {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 fn backdrop_pixels(cx: &mut HeadlessAppContext) {
     struct Dialog;
     impl Render for Dialog {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             div().size_full().bg(rgb(0x000000))
                 .child(div().absolute().left(px(100.)).size_full().bg(rgb(0xffffff)))
-                .child(canvas(|_, _, _| (), |bounds, _, window, _| window.paint_backdrop_blur(bounds))
+                .child(canvas(|_, _, _| (), |bounds, _, window, _| window.paint_backdrop_blur(bounds, px(8.)))
                     .absolute().left(px(50.)).top(px(20.)).w(px(100.)).h(px(60.)))
                 .child(div().absolute().left(px(96.)).top(px(30.)).size(px(8.)).bg(rgb(0xff0000)))
         }
@@ -171,6 +171,8 @@ fn backdrop_pixels(cx: &mut HeadlessAppContext) {
         assert_eq!(pixel(99., 10.), [0, 0, 0, 255]);
         assert_eq!(pixel(101., 10.), [255; 4]);
         assert!((60..200).contains(&pixel(100., 50.)[0]));
+        assert_eq!(pixel(51., 21.), [0, 0, 0, 255]);
+        assert_eq!(pixel(148., 21.), [255; 4]);
         assert_eq!(pixel(100., 34.), [255, 0, 0, 255]);
     }).unwrap();
 }
